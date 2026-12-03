@@ -1,16 +1,16 @@
-# Charm VHS script — generates a crisp 15-second terminal GIF for AgentShield
+# Charm VHS script — AgentShield 45-second real disaster prevented demo
 # Install VHS: https://github.com/charmbracelet/vhs
 # Run: vhs assets/demo.tape
 
 Output assets/demo.gif
 
 Set Shell "powershell"
-Set FontSize 16
-Set Width 1100
-Set Height 640
+Set FontSize 15
+Set Width 1160
+Set Height 680
 Set Padding 24
 Set Theme "TokyoNight"
-Set TypingSpeed 35ms
+Set TypingSpeed 30ms
 
 Hide
 Type "function prompt { '$ ' }"
@@ -19,26 +19,19 @@ Type "function agentshield { node dist/cli.js @args }"
 Enter
 Type "Clear-Host"
 Enter
-Sleep 600ms
+Sleep 500ms
 Show
 
-Type "# 1. Agent attempts to steal .env directly"
-Enter
-Sleep 400ms
-Type 'agentshield exec "cat .env"'
-Enter
-Sleep 2.5s
-
-Type "# 2. Run 10-second live attack, obfuscation & stream redaction demo"
+Type "# Disaster #1: Cursor / Claude Code tries to read .env + obfuscated cat .e""nv"
 Enter
 Sleep 400ms
 Type "agentshield demo"
 Enter
-Sleep 4.5s
+Sleep 5s
 
-Type "# 3. Verify OS sandbox & Ed25519 audit ledger readiness"
+Type "# Disaster #2: Export auditor-ready SOC 2 / HIPAA / PCI-DSS / GDPR / EU AI Act evidence"
 Enter
 Sleep 400ms
-Type "agentshield doctor"
+Type "agentshield report --compliance soc2 --audit-pdf ./agentshield-soc2.pdf"
 Enter
-Sleep 3s
+Sleep 3.5s

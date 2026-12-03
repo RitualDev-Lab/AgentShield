@@ -24,10 +24,19 @@ $ node print-config.js | npx @ritualdev-lab/agentshield stream
 ```
 
 <p align="center">
-  <img src="assets/demo.gif" alt="AgentShield Live Terminal Demo" width="820" />
+  <img src="assets/demo.gif" alt="AgentShield Live Terminal & Cursor Demo" width="820" />
 </p>
 
-> Recorded with [Charm VHS](https://github.com/charmbracelet/vhs) from [`assets/demo.tape`](assets/demo.tape).
+> Recorded directly from `npx @ritualdev-lab/agentshield demo` (see [`assets/demo.tape`](assets/demo.tape)): Cursor `.env` exfiltration blocked, Stripe `sk_live_` secret redacted live, and SOC 2 / HIPAA / PCI-DSS / GDPR / EU AI Act control evidence verified.
+
+---
+
+### 🏢 Need Team Rollout or SOC 2 Audit Compliance Setup? ($299–$999/team)
+
+Solo developers use AgentShield CLI free under Apache-2.0. If your engineering team runs **Cursor, Claude Code, Copilot, or MCP servers in production** and needs auditor-ready compliance guarantees:
+
+- **Turnkey Team Rollout & SOC 2 / AI Agent Security Audit Setup ($299–$999 one-time + optional $19/seat/mo Team or $49/seat/mo Enterprise license):** Org-wide Cursor/Claude hooks, GitHub PR Zero-Leak Gate, Datadog/Splunk SIEM streaming, and custom **SOC 2 / HIPAA / PCI-DSS v4.0 / GDPR / EU AI Act PDF attestation bundles**.
+- 👉 [**Book Team Rollout / SOC 2 Audit Setup (`security@ritualdev.in`)**](mailto:security@ritualdev.in?subject=AgentShield%20Team%20Rollout%20%26%20SOC%202%20Audit%20Setup) &nbsp;·&nbsp; [**View Team & Enterprise Plans**](https://agentshield.ritualdev.in/#pricing) &nbsp;·&nbsp; [**Team Plan Checkout ($19/seat)**](https://checkout.dodopayments.com/buy/pdt_0NpjONLXnMYR9e2SUlYJt)
 
 ---
 
