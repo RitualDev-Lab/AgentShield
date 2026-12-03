@@ -263,10 +263,7 @@ export function parseRitualPolicyYaml(source: string): PolicyValidationResult {
         ? profileRaw
         : "strict") as SandboxProfile,
       redactPii: asBool(asRaw.redactPii ?? asRaw.redact_pii, true),
-      ledgerPath: asString(
-        asRaw.ledgerPath ?? asRaw.ledger_path,
-        ".agentshield/audit-ledger.jsonl",
-      ),
+      ledgerPath: asString(asRaw.ledgerPath ?? asRaw.ledger_path, ".agentshield/audit.ledger"),
     },
     dbshield: {
       enabled: asBool(dbRaw.enabled, true),
@@ -444,7 +441,7 @@ agentshield:
   mode: strict
   sandboxProfile: strict
   redactPii: true
-  ledgerPath: ".agentshield/audit-ledger.jsonl"
+  ledgerPath: ".agentshield/audit.ledger"
 
 dbshield:
   enabled: true

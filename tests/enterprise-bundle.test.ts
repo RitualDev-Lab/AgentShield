@@ -161,20 +161,23 @@ describe("Phase 4: Enterprise Compliance Bundle Generator", () => {
   });
 
   it("should serve attestation bundle via ControlPlaneServer HTTP endpoints (JSON & Markdown)", async () => {
-    const server = new ControlPlaneServer({ port: 0 });
+    const apiKey = "bundle-test-api-key";
+    const authHeaders = { Authorization: `Bearer ${apiKey}` };
+    const server = new ControlPlaneServer({ port: 0, apiKey });
     const port = await server.start();
 
     try {
       // 1. Post a heartbeat first so fleet data is populated
       await fetch(`http://localhost:${port}/api/v1/telemetry/heartbeat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify(mockFleetReports[0]),
       });
 
       // 2. Fetch JSON attestation
       const jsonRes = await fetch(
         `http://localhost:${port}/api/v1/compliance/attestation?org=NexusAI`,
+        { headers: authHeaders },
       );
       assert.strictEqual(jsonRes.status, 200);
       const pkg = (await jsonRes.json()) as ComplianceAttestationPackage;
@@ -185,6 +188,7 @@ describe("Phase 4: Enterprise Compliance Bundle Generator", () => {
       // 3. Fetch Markdown attestation
       const mdRes = await fetch(
         `http://localhost:${port}/api/v1/compliance/attestation?org=NexusAI&format=markdown`,
+        { headers: authHeaders },
       );
       assert.strictEqual(mdRes.status, 200);
       const mdText = await mdRes.text();

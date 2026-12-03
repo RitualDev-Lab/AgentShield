@@ -61,10 +61,13 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          provenance: true
+          sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
       - name: Sign Container Image with Cosign (Keyless Sigstore)
+        if: steps.build-and-push.outputs.digest != ''
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
           DIGEST: ${{ steps.build-and-push.outputs.digest }}
@@ -73,6 +76,7 @@ jobs:
           cosign sign --yes "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${DIGEST}"
 
       - name: Verify Cosign Signature
+        if: steps.build-and-push.outputs.digest != ''
         run: |
           cosign verify "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}" \
             --certificate-identity-regexp="https://github.com/RitualDev-Lab/" \

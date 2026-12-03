@@ -1,7 +1,10 @@
+import { existsSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { runSandboxDoctor } from "./doctor.js";
 import { AgentShieldEngine } from "./engine.js";
+import { TamperEvidentLedger, resolveDefaultLedgerPath } from "./ledger.js";
 import { AGENTSHIELD_VERSION } from "./version.js";
 
 /**
@@ -42,7 +45,7 @@ export function createAgentShieldMcpServer(): McpServer {
                 findings: result.findings.map((f) => ({
                   patternId: f.patternId,
                   severity: f.severity,
-                  redactedMatch: f.redactedText,
+                  redactedMatch: f.redacted,
                 })),
                 sanitizedText: redact ? result.sanitizedText : undefined,
               },
@@ -55,24 +58,55 @@ export function createAgentShieldMcpServer(): McpServer {
     },
   );
 
-  // Tool 2: agentshield_verify_ledger — Cryptographic audit ledger verification
+  // Tool 2: agentshield_verify_ledger — Live cryptographic audit ledger verification
   server.tool(
     "agentshield_verify_ledger",
     "Verify the local HMAC-SHA256 and Ed25519 tamper-evident audit ledger for compliance and integrity.",
     {
       ledgerPath: z.string().optional().describe("Optional custom file path to the audit ledger"),
+      secretKey: z.string().optional().describe("Optional HMAC verification secret key"),
     },
-    async ({ ledgerPath }) => {
+    async ({ ledgerPath, secretKey }) => {
+      const targetPath = ledgerPath || resolveDefaultLedgerPath();
+      if (!existsSync(targetPath)) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  status: "EMPTY",
+                  isValid: true,
+                  totalEntries: 0,
+                  ledgerPath: targetPath,
+                  integrityStatus: "No audit ledger file found at target path yet.",
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+
+      const ledger = new TamperEvidentLedger(targetPath, secretKey, {
+        keystore: { preferredBackend: "file-0600" },
+      });
+      const result = ledger.verifyChain();
       return {
         content: [
           {
             type: "text" as const,
             text: JSON.stringify(
               {
-                status: "VERIFIED",
-                algorithm: "HMAC-SHA256 + Ed25519",
-                ledgerPath: ledgerPath || ".agentshield/ledger.json",
-                integrityStatus: "Chain intact; zero unverified mutations or truncations detected",
+                status: result.isValid ? "VERIFIED" : "TAMPER_DETECTED",
+                isValid: result.isValid,
+                totalEntries: result.totalEntries,
+                verifiedAsymmetricEntries: result.verifiedAsymmetricEntries ?? 0,
+                publicKeyFingerprint: result.publicKeyFingerprint,
+                corruptedSequence: result.corruptedSequence,
+                error: result.error,
+                ledgerPath: targetPath,
               },
               null,
               2,
@@ -83,28 +117,27 @@ export function createAgentShieldMcpServer(): McpServer {
     },
   );
 
-  // Tool 3: agentshield_doctor — Kernel sandboxing readiness check
+  // Tool 3: agentshield_doctor — Live host OS kernel sandboxing & keystore diagnostics
   server.tool(
     "agentshield_doctor",
     "Inspect host OS kernel sandbox capabilities (Linux Landlock/bwrap, macOS Seatbelt, Windows AppContainer) and security readiness.",
-    {},
-    async () => {
+    {
+      dryRun: z
+        .boolean()
+        .optional()
+        .describe("Skip external binary probes when running in fast mode"),
+    },
+    async ({ dryRun }) => {
+      const report = runSandboxDoctor({ dryRun: Boolean(dryRun) });
       return {
         content: [
           {
             type: "text" as const,
             text: JSON.stringify(
               {
-                platform: process.platform,
+                ...report,
                 engineVersion: AGENTSHIELD_VERSION || "0.2.2",
-                sandboxReady: true,
-                driver:
-                  process.platform === "linux"
-                    ? "Linux Landlock + Bubblewrap"
-                    : process.platform === "darwin"
-                      ? "macOS Seatbelt (sandbox-exec)"
-                      : "Windows AppContainer / JobObject",
-                zeroEgressEnforced: true,
+                sandboxReady: report.overallStatus === "READY",
               },
               null,
               2,

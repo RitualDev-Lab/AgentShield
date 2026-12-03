@@ -150,12 +150,14 @@ describe("Phase 3: SIEM Streaming, Webhooks & Enterprise SSO Suite", () => {
   });
 
   describe("3. Control Plane End-to-End SSO & Webhook Subscription", () => {
+    const testApiKey = "sso-test-api-key";
     let server: ControlPlaneServer;
     let serverPort: number;
 
     before(async () => {
       server = new ControlPlaneServer({
         port: 0,
+        apiKey: testApiKey,
         ssoSigningSecret: ssoSecret,
         allowedOrgIds: ["org_acme_corp"],
       });
@@ -169,7 +171,10 @@ describe("Phase 3: SIEM Streaming, Webhooks & Enterprise SSO Suite", () => {
     it("should allow subscribing SIEM webhooks via POST /api/v1/webhooks/subscribe", async () => {
       const res = await fetch(`http://localhost:${serverPort}/api/v1/webhooks/subscribe`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${testApiKey}`,
+        },
         body: JSON.stringify({
           id: "sub_splunk_cloud",
           url: `http://localhost:${webhookReceiverPort}/webhook/splunk`,

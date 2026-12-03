@@ -149,12 +149,23 @@ export class SurrogateManager {
 
     // 2. Check engine rule catalog patterns
     for (const p of BUILTIN_PATTERNS) {
-      sanitized = sanitized.replace(p.pattern, (match) => {
-        if (isLikelyFalsePositive(match)) return match;
-        const surrogate = this.getOrCreateSurrogate(match, p.name, 4.8);
+      const flags = p.regex.flags.includes("g") ? p.regex.flags : `${p.regex.flags}g`;
+      const rx = new RegExp(p.regex.source, flags);
+      sanitized = sanitized.replace(rx, (match, ...args) => {
+        const captured = typeof args[0] === "string" ? args[0] : match;
+        const target = captured || match;
+        if (
+          typeof target !== "string" ||
+          target.startsWith(this.prefix) ||
+          this.isSurrogate(target) ||
+          isLikelyFalsePositive(target)
+        ) {
+          return match;
+        }
+        const surrogate = this.getOrCreateSurrogate(target, p.name, 4.8);
         const mapping = this.forwardMap.get(surrogate);
         if (mapping) detectedMappings.push(mapping);
-        return surrogate;
+        return match.replace(target, surrogate);
       });
     }
 

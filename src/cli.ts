@@ -339,7 +339,7 @@ async function main() {
     const { EnterpriseComplianceBundleGenerator } = await import("./enterprise-bundle.js");
     const { TamperEvidentLedger, getOrCreateLocalLedgerKey } = await import("./ledger.js");
 
-    const ledgerPath = join(process.cwd(), ".agentshield", "audit.ledger.jsonl");
+    const ledgerPath = join(process.cwd(), ".agentshield", "audit.ledger");
     const ledger = new TamperEvidentLedger(ledgerPath);
     const ledgerEntries = ledger.getEntries();
 
@@ -815,7 +815,12 @@ Direct verification link:
     }
 
     const { ControlPlaneServer } = await import("./control-plane-server.js");
-    const serverInstance = new ControlPlaneServer({ port });
+    const apiKeyIdx = args.indexOf("--api-key");
+    const apiKey =
+      (apiKeyIdx !== -1 && args[apiKeyIdx + 1]) ||
+      process.env.AGENTSHIELD_CONTROL_PLANE_API_KEY ||
+      process.env.AGENTSHIELD_API_KEY;
+    const serverInstance = new ControlPlaneServer({ port, apiKey });
     const actualPort = await serverInstance.start();
 
     console.log(`🚀 [AgentShield Control Plane Server] Active on port ${actualPort}`);
@@ -842,7 +847,7 @@ Direct verification link:
     const { TamperEvidentLedger, getOrCreateLocalLedgerKey } = await import("./ledger.js");
 
     // Load ledger entries from local workspace ledger if available
-    const ledgerPath = join(process.cwd(), ".agentshield", "audit.ledger.jsonl");
+    const ledgerPath = join(process.cwd(), ".agentshield", "audit.ledger");
     const ledger = new TamperEvidentLedger(ledgerPath);
     const ledgerEntries = ledger.getEntries();
 
@@ -999,16 +1004,17 @@ Direct verification link:
       process.exit(0);
     }
   } else if (command === "stream") {
-    // Read from standard input (useful for wrapping agent bash streams)
-    let buffer = "";
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => {
-      buffer += chunk;
+    const { RedactingStream } = await import("./interceptor.js");
+    const redactingStream = new RedactingStream(engine, {
+      maskStyle: scanOptions.maskStyle,
     });
-    process.stdin.on("end", () => {
-      const result = engine.scanAndRedact(buffer, scanOptions);
-      process.stdout.write(result.sanitizedText);
+    process.stdin.pipe(redactingStream).pipe(process.stdout);
+    redactingStream.on("end", () => {
       process.exit(0);
+    });
+    redactingStream.on("error", (err) => {
+      console.error(`❌ [AgentShield Stream Error] ${err.message}`);
+      process.exit(1);
     });
   } else if (command === "hook") {
     const subAction = args[1] || "check";
@@ -1067,10 +1073,28 @@ Direct verification link:
     }
   } else if (command === "exec" || command === "run") {
     // Intercept agent command execution using streaming stdio interceptor
-    let rawCmd = args
-      .slice(1)
-      .filter((a) => !a.startsWith("--kernel") && a !== "--claude-hook")
-      .join(" ");
+    const rawArgs = args.slice(1);
+    const cmdTokens: string[] = [];
+    for (let i = 0; i < rawArgs.length; i++) {
+      const arg = rawArgs[i];
+      if (
+        arg === "--kernel" ||
+        arg.startsWith("--kernel=") ||
+        arg === "--claude-hook" ||
+        arg === "--require-isolation" ||
+        arg === "--strict-isolation" ||
+        arg === "--air-gapped" ||
+        arg.startsWith("--style=")
+      ) {
+        continue;
+      }
+      if (arg === "--style") {
+        i++; // skip flag value
+        continue;
+      }
+      cmdTokens.push(arg);
+    }
+    let rawCmd = cmdTokens.join(" ");
 
     // Check if called via Claude Code PreToolUse hook (JSON on stdin or empty args)
     if (!rawCmd && !process.stdin.isTTY) {

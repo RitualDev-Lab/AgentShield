@@ -7,7 +7,7 @@ import type { SarifLog } from "./taxonomy.js";
 import type { DetectedSecret, ScanOptions } from "./types.js";
 
 export const UNIGNORABLE_FILES_PATTERN =
-  /(?:^\.?env(?:\.(?!example|template)[a-zA-Z0-9_\-]+)?$|id_rsa|id_ed25519|\.aws[\/\\](?:credentials|config)|service-account\.json|\.pem$|\.key$)/i;
+  /(?:(?:^|[\/\\])\.?env(?:\.(?!example|template)[a-zA-Z0-9_\-]+)?$|(?:^|[\/\\])(?:id_rsa|id_ed25519|service-account\.json)$|\.aws[\/\\](?:credentials|config)$|\.(?:pem|key)$)/i;
 
 export interface CiAuditOptions {
   allowEmptyDiff?: boolean;
@@ -126,12 +126,12 @@ export class CiGateRunner {
     let configTampered = false;
 
     const configTouched = rawDiffList.some((f) =>
-      /(?:^\.?agentshield(?:\.config)?\.json$|^\.agentshieldignore$)/i.test(f),
+      /(?:^|[\/\\])(?:\.?agentshield(?:\.config)?\.json|\.agentshieldignore)$/i.test(f),
     );
 
     if (configTouched) {
       // Fail-closed check: reject blanket wildcard ignores in .agentshieldignore (SEC-02)
-      const ignoreTouched = rawDiffList.some((f) => /^\.agentshieldignore$/i.test(f));
+      const ignoreTouched = rawDiffList.some((f) => /(?:^|[\/\\])\.agentshieldignore$/i.test(f));
       if (ignoreTouched) {
         try {
           const ignoreContent = readFileSync(`${this.rootDir}/.agentshieldignore`, "utf8");
@@ -163,33 +163,49 @@ export class CiGateRunner {
           // Ignore if deleted
         }
       }
-      try {
-        const baseConfigRaw = execFileSync("git", ["show", `${sanitizedBase}:.agentshield.json`], {
-          encoding: "utf8",
-          cwd: this.rootDir,
-          stdio: ["pipe", "pipe", "pipe"],
-        }).trim();
-        activeConfig = JSON.parse(baseConfigRaw);
-        configTampered = true;
-      } catch {
-        // Base branch does not have .agentshield.json (PR introduced it)
-        // Disallow newly introduced ignoreFiles from blinding the scan on this PR
+      let loadedBaseConfig: ReturnType<typeof loadConfig> = null;
+      for (const cfgFile of [".agentshield.json", "agentshield.config.json"]) {
+        try {
+          const baseConfigRaw = execFileSync("git", ["show", `${sanitizedBase}:${cfgFile}`], {
+            encoding: "utf8",
+            cwd: this.rootDir,
+            stdio: ["pipe", "pipe", "pipe"],
+          }).trim();
+          loadedBaseConfig = JSON.parse(baseConfigRaw);
+          break;
+        } catch {
+          // Try next config filename
+        }
+      }
+      if (loadedBaseConfig) {
+        activeConfig = loadedBaseConfig;
+      } else {
+        // Base branch does not have an AgentShield config (PR introduced it):
+        // Strip untrusted PR suppressions (ignoreFiles, allowlist, entropyThreshold, failOnSeverity).
         activeConfig = {
-          ...this.config,
+          ...(this.config || {}),
+          allowlist: [],
+          entropyThreshold: 4.5,
           ci: {
-            ...this.config?.ci,
+            ...(this.config?.ci || {}),
             ignoreFiles: [],
+            failOnSeverity: "high",
           },
         };
-        configTampered = true;
       }
+      configTampered = true;
     }
+
+    const activeEngine = configTouched
+      ? new AgentShieldEngine(parseCustomPatterns(activeConfig))
+      : this.engine;
 
     // 3. High-risk secret files (.env, keys, credentials) can NEVER be ignored in CI
     const rawIgnored = activeConfig?.ci?.ignoreFiles || [];
     const safeIgnored = new Set(
       rawIgnored.filter((file) => {
-        if (file === ".env.example" || file === ".env.template") return true;
+        const normalized = file.replace(/\\/g, "/");
+        if (/(?:^|\/)\.env\.(?:example|template)$/i.test(normalized)) return true;
         return !UNIGNORABLE_FILES_PATTERN.test(file);
       }),
     );
@@ -221,7 +237,7 @@ export class CiGateRunner {
 
         if (!addedLines.trim()) continue;
 
-        const scan = this.engine.scanAndRedact(addedLines, scanOptions);
+        const scan = activeEngine.scanAndRedact(addedLines, scanOptions);
         if (scan.hasSecrets) {
           for (const finding of scan.findings) {
             allFindings.push({ ...finding, file });
@@ -234,7 +250,7 @@ export class CiGateRunner {
       }
     }
 
-    const failSeverity = this.config?.ci?.failOnSeverity || "high";
+    const failSeverity = activeConfig?.ci?.failOnSeverity || "high";
     const failSeverities =
       failSeverity === "medium"
         ? ["critical", "high", "medium"]

@@ -3,7 +3,14 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+import {
+  type AgentShieldRole,
+  type EnterpriseSsoValidator,
+  normalizeSsoRoles,
+} from "./enterprise-sso.js";
 import { AGENTSHIELD_VERSION } from "./version.js";
+
+export type DaemonRole = AgentShieldRole;
 
 export interface PeerCredentials {
   uid?: number;
@@ -22,6 +29,10 @@ export interface DaemonConfig {
   peerCredentialResolver?: (socket: net.Socket) => PeerCredentials | null;
   /** Enforce strict peer credential verification on every IPC connection (default: true when resolver or POSIX UID policy active) */
   requirePeerCredentials?: boolean;
+  /** Optional mapping of static IPC bearer tokens to RBAC roles */
+  tokenRoles?: Record<string, DaemonRole>;
+  /** Optional SSO validator to verify corporate JWT bearer tokens on daemon IPC connections */
+  ssoValidator?: EnterpriseSsoValidator;
 }
 
 export interface OtelMetricRecord {
@@ -93,10 +104,18 @@ export class AgentShieldDaemon {
   private allowedUids: number[];
   private peerCredentialResolver?: (socket: net.Socket) => PeerCredentials | null;
   private requirePeerCredentials: boolean;
+  private tokenRoles: Record<string, DaemonRole>;
+  private ssoValidator?: EnterpriseSsoValidator;
   private activePolicyOverrides: Record<string, unknown> = {};
   private clientSessions: Map<
     net.Socket,
-    { authenticated: boolean; id: string; peer?: PeerCredentials | null }
+    {
+      authenticated: boolean;
+      id: string;
+      peer?: PeerCredentials | null;
+      role?: DaemonRole;
+      tenantId?: string;
+    }
   > = new Map();
 
   constructor(config: DaemonConfig = {}) {
@@ -108,6 +127,8 @@ export class AgentShieldDaemon {
     this.peerCredentialResolver = config.peerCredentialResolver;
     this.requirePeerCredentials =
       config.requirePeerCredentials ?? Boolean(config.peerCredentialResolver);
+    this.tokenRoles = config.tokenRoles ? { ...config.tokenRoles } : {};
+    this.ssoValidator = config.ssoValidator;
 
     const defaultTokenDir = path.join(os.homedir(), ".agentshield");
     this.tokenFilePath = config.tokenFilePath || path.join(defaultTokenDir, "daemon.token");
@@ -254,10 +275,102 @@ export class AgentShieldDaemon {
   }
 
   private timingSafeTokenMatch(supplied: string): boolean {
-    const a = Buffer.from(supplied, "utf8");
-    const b = Buffer.from(this.authSecret, "utf8");
-    if (a.length !== b.length) return false;
+    const a = crypto.createHash("sha256").update(supplied, "utf8").digest();
+    const b = crypto.createHash("sha256").update(this.authSecret, "utf8").digest();
     return crypto.timingSafeEqual(a, b);
+  }
+
+  /**
+   * Issues an HMAC-SHA256 signed, role-scoped IPC bearer token bound to this daemon's secret.
+   */
+  public issueScopedToken(role: DaemonRole, tenantId?: string, ttlSeconds = 3600): string {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const payload = {
+      role,
+      ...(tenantId ? { tenantId } : {}),
+      iat: nowSec,
+      exp: nowSec + ttlSeconds,
+      jti: crypto.randomBytes(8).toString("hex"),
+    };
+    const headerB64 = Buffer.from(JSON.stringify({ alg: "HS256", typ: "ASHD" })).toString(
+      "base64url",
+    );
+    const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    const sigB64 = crypto
+      .createHmac("sha256", this.authSecret)
+      .update(`${headerB64}.${payloadB64}`)
+      .digest("base64url");
+    return `${headerB64}.${payloadB64}.${sigB64}`;
+  }
+
+  private verifyDaemonToken(supplied: string): {
+    valid: boolean;
+    role?: DaemonRole;
+    tenantId?: string;
+    error?: string;
+  } {
+    if (this.timingSafeTokenMatch(supplied)) {
+      return { valid: true, role: "admin" };
+    }
+
+    for (const [mappedToken, mappedRole] of Object.entries(this.tokenRoles)) {
+      const a = crypto.createHash("sha256").update(supplied, "utf8").digest();
+      const b = crypto.createHash("sha256").update(mappedToken, "utf8").digest();
+      if (crypto.timingSafeEqual(a, b)) {
+        return { valid: true, role: mappedRole };
+      }
+    }
+
+    const parts = supplied.split(".");
+    if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+      try {
+        const hdr = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8")) as {
+          alg?: string;
+          typ?: string;
+        };
+        if (hdr.alg === "HS256" && hdr.typ === "ASHD") {
+          const expected = crypto
+            .createHmac("sha256", this.authSecret)
+            .update(`${parts[0]}.${parts[1]}`)
+            .digest();
+          const provided = Buffer.from(parts[2], "base64url");
+          if (
+            provided.length === expected.length &&
+            provided.toString("base64url") === parts[2] &&
+            crypto.timingSafeEqual(provided, expected)
+          ) {
+            const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+              role?: unknown;
+              tenantId?: string;
+              exp?: number;
+            };
+            const nowSec = Math.floor(Date.now() / 1000);
+            if (typeof claims.exp === "number" && claims.exp > nowSec) {
+              const role = normalizeSsoRoles(claims.role)[0];
+              return { valid: true, role, tenantId: claims.tenantId };
+            }
+            return { valid: false, error: "EACCES: Scoped daemon token expired" };
+          }
+        }
+      } catch {
+        // Fall through to SSO validator or failure
+      }
+
+      if (this.ssoValidator) {
+        const sso = this.ssoValidator.verifyToken(supplied);
+        if (sso.valid && sso.claims) {
+          const priority: DaemonRole[] = ["admin", "security_auditor", "developer"];
+          const role = priority.find((r) => sso.claims?.roles.includes(r)) ?? "developer";
+          return {
+            valid: true,
+            role,
+            tenantId: sso.claims.tenantId || sso.claims.orgId,
+          };
+        }
+      }
+    }
+
+    return { valid: false, error: "EACCES: Invalid authentication token" };
   }
 
   private handleConnection(socket: net.Socket): void {
@@ -323,14 +436,22 @@ export class AgentShieldDaemon {
         return;
       }
 
-      // 2. AUTH handshake (timing-safe token verification)
+      // 2. AUTH handshake (timing-safe token + role verification)
       if (action === "AUTH") {
-        if (typeof msg.token === "string" && this.timingSafeTokenMatch(msg.token)) {
+        const authResult =
+          typeof msg.token === "string"
+            ? this.verifyDaemonToken(msg.token)
+            : { valid: false, error: "EACCES: Missing authentication token" };
+        if (authResult.valid && authResult.role) {
           session.authenticated = true;
+          session.role = authResult.role;
+          session.tenantId = authResult.tenantId;
           this.sendResponse(socket, {
             id,
             ok: true,
             message: "Authenticated successfully",
+            role: authResult.role,
+            tenantId: authResult.tenantId,
             peerUid: session.peer?.uid,
             peerPid: session.peer?.pid,
           });
@@ -339,7 +460,7 @@ export class AgentShieldDaemon {
             id,
             ok: false,
             code: "EACCES",
-            error: "EACCES: Invalid authentication token",
+            error: authResult.error || "EACCES: Invalid authentication token",
           });
         }
         return;
@@ -356,8 +477,19 @@ export class AgentShieldDaemon {
         return;
       }
 
-      // 2b. POLICY_SET (requires authenticated, peer-verified session)
+      const activeRole: DaemonRole = session.role || "developer";
+
+      // 2b. POLICY_SET (requires authenticated, peer-verified admin session)
       if (action === "POLICY_SET") {
+        if (activeRole !== "admin") {
+          this.sendResponse(socket, {
+            id,
+            ok: false,
+            code: "EACCES",
+            error: `Forbidden: POLICY_SET requires 'admin' role (caller role: '${activeRole}')`,
+          });
+          return;
+        }
         if (msg.policy && typeof msg.policy === "object") {
           this.activePolicyOverrides = { ...this.activePolicyOverrides, ...msg.policy };
           this.sendResponse(socket, { id, ok: true, policy: this.activePolicyOverrides });
@@ -415,8 +547,17 @@ export class AgentShieldDaemon {
         return;
       }
 
-      // 7. GET_METRICS / STATUS
+      // 7. GET_METRICS / STATUS (admin or security_auditor only)
       if (action === "GET_METRICS") {
+        if (activeRole !== "admin" && activeRole !== "security_auditor") {
+          this.sendResponse(socket, {
+            id,
+            ok: false,
+            code: "EACCES",
+            error: `Forbidden: GET_METRICS requires 'admin' or 'security_auditor' role (caller role: '${activeRole}')`,
+          });
+          return;
+        }
         this.sendResponse(socket, {
           id,
           ok: true,

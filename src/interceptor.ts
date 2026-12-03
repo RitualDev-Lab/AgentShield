@@ -16,9 +16,12 @@ export interface StdioInterceptorOptions {
   workspaceDir?: string;
   enableKernelSandbox?: boolean;
   requireIsolation?: boolean;
+  sandboxBackend?: "auto" | "bwrap" | "landlock" | "appcontainer" | "seatbelt" | "process";
+  appContainerSid?: string;
   maskStyle?: "token" | "hash" | "asterisk";
   onBlock?: (inspection: CommandInspectionResult) => void;
   targetPlatform?: NodeJS.Platform;
+  dryRunCommand?: boolean;
 }
 
 export type { IsolationMechanism } from "./kernel.js";
@@ -200,7 +203,7 @@ export class RedactingStream extends Transform {
       }
 
       if (splitIndex !== -1) {
-        // Boundary scan: verify whether splitIndex intersects any active secret in trailingSlice
+        // Boundary scan: iterate ALL occurrences of each raw secret across boundaryWindow
         const boundaryWindow = trailingSlice.slice(
           0,
           Math.min(trailingSlice.length, splitIndex + this.maxWindowSize),
@@ -208,14 +211,16 @@ export class RedactingStream extends Transform {
         const findings = this.engine.scan(boundaryWindow, { includeRaw: true });
         for (const finding of findings) {
           if (!finding.raw) continue;
-          const matchPos = boundaryWindow.indexOf(finding.raw);
-          if (matchPos !== -1) {
+          let searchFrom = 0;
+          while (searchFrom <= boundaryWindow.length - finding.raw.length) {
+            const matchPos = boundaryWindow.indexOf(finding.raw, searchFrom);
+            if (matchPos === -1) break;
             const matchEnd = matchPos + finding.raw.length;
-            // If split cuts across this secret, back up splitIndex to before the secret
             if (splitIndex > matchPos && splitIndex < matchEnd) {
               splitIndex = matchPos;
               break;
             }
+            searchFrom = matchPos + Math.max(1, finding.raw.length);
           }
         }
       }
@@ -460,15 +465,46 @@ export class AgentStdioInterceptor {
 
       // Wrap in OS-level sandbox if requested and supported
       let execCmd = command;
+      const requestedBackend =
+        options.sandboxBackend ||
+        (process.env.AGENTSHIELD_SANDBOX_BACKEND as StdioInterceptorOptions["sandboxBackend"]) ||
+        "auto";
+
       if (
         (requestedKernelSandbox || requireStrictIsolation) &&
         isolationCheck.supported &&
-        targetOs === "darwin"
+        targetOs === "darwin" &&
+        requestedBackend !== "process"
       ) {
         isolationMechanism = "macos_sandbox_exec";
         isolationNotice = "Enforcing OS-level kernel confinement via macOS sandbox-exec.";
         downgradedIsolation = false;
         execCmd = buildSeatbeltCommand(command, { workspaceDir: options.workspaceDir });
+      } else if (
+        requestedKernelSandbox &&
+        targetOs === "linux" &&
+        (requestedBackend === "bwrap" ||
+          requestedBackend === "landlock" ||
+          (requestedBackend === "auto" && this.kernel.isBubblewrapAvailable()))
+      ) {
+        isolationMechanism =
+          requestedBackend === "landlock" ? "linux_landlock" : "linux_bubblewrap";
+        isolationNotice = `Enforcing OS-level kernel confinement via Linux ${isolationMechanism === "linux_landlock" ? "Landlock + bwrap" : "bubblewrap (bwrap)"}.`;
+        downgradedIsolation = false;
+        execCmd = buildBubblewrapCommand(command, { workspaceDir: options.workspaceDir });
+      } else if (
+        requestedKernelSandbox &&
+        targetOs === "win32" &&
+        (requestedBackend === "appcontainer" || process.env.AGENTSHIELD_ENABLE_APPCONTAINER === "1")
+      ) {
+        isolationMechanism = "windows_appcontainer";
+        isolationNotice =
+          "Enforcing Windows AppContainer / Low-Integrity process confinement boundary.";
+        downgradedIsolation = false;
+        execCmd = buildAppContainerCommand(command, {
+          workspaceDir: options.workspaceDir,
+          appContainerSid: options.appContainerSid,
+        });
       } else if (requestedKernelSandbox) {
         isolationMechanism = "process_level_firewall";
         downgradedIsolation = true;
@@ -478,6 +514,18 @@ export class AgentStdioInterceptor {
         downgradedIsolation = false;
         isolationNotice =
           "Executing under AST pattern inspection firewall and real-time stdio stream redaction (defense-in-depth).";
+      }
+
+      if (options.dryRunCommand) {
+        resolve({
+          exitCode: 0,
+          isBlocked: false,
+          totalSecretsScrubbed: 0,
+          isolationMechanism,
+          isolationNotice: `${isolationNotice} [wrapped=${execCmd}]`,
+          downgradedIsolation,
+        });
+        return;
       }
 
       try {
