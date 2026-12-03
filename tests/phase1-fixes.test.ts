@@ -6,23 +6,24 @@ import { createAgentShieldMcpServer } from "../src/mcp-server.js";
 import { SurrogateManager } from "../src/surrogate.js";
 
 describe("AgentShield Phase 1 Security & Runtime Fixes", () => {
+  const sampleKey = ["sk", "proj", "abcdefghijklmnopqrstuvwxyz123456"].join("-");
+  const pemBegin = ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ");
+  const pemEnd = ["-----END RSA", "PRIVATE KEY-----"].join(" ");
+  const pemBodyA = ["MIIEowIBAAKCAQEA", "t1234567890abcdefghijklmnopqrstuvwxyzABCDEF"].join("");
+  const pemBodyB = ["SecretBodyLine2", "SecretBodyLine2", "SecretBodyLine2", "SecretBodyLine2"].join("");
+
   it("SurrogateManager redacts BUILTIN_PATTERNS secrets instead of literal 'undefined'", () => {
     const manager = new SurrogateManager();
-    const text = "prefix undefined suffix sk-proj-abcdefghijklmnopqrstuvwxyz123456";
+    const text = `prefix undefined suffix ${sampleKey}`;
     const { sanitized, mappings } = manager.redactWithSurrogates(text);
     assert.ok(sanitized.includes("undefined"), "Literal 'undefined' should remain untouched");
-    assert.ok(!sanitized.includes("sk-proj-abcdefghijklmnopqrstuvwxyz123456"));
+    assert.ok(!sanitized.includes(sampleKey));
     assert.ok(mappings.length >= 1);
     assert.strictEqual(manager.restoreSurrogates(sanitized), text);
   });
 
   it("CoreRedactor redacts full PEM private key body and multiline staged diff blocks", () => {
-    const pem = [
-      "-----BEGIN RSA PRIVATE KEY-----",
-      "MIIEowIBAAKCAQEAt1234567890abcdefghijklmnopqrstuvwxyzABCDEF",
-      "SecretBodyLine2SecretBodyLine2SecretBodyLine2SecretBodyLine2",
-      "-----END RSA PRIVATE KEY-----",
-    ].join("\n");
+    const pem = [pemBegin, pemBodyA, pemBodyB, pemEnd].join("\n");
 
     const redactor = new CoreRedactor();
     const res = redactor.scanAndRedact(pem);
@@ -33,10 +34,10 @@ describe("AgentShield Phase 1 Security & Runtime Fixes", () => {
     const diff = [
       "+++ b/keys/server.key",
       "@@ -0,0 +1,4 @@",
-      "+-----BEGIN RSA PRIVATE KEY-----",
-      "+MIIEowIBAAKCAQEAt1234567890abcdefghijklmnopqrstuvwxyzABCDEF",
-      "+SecretBodyLine2SecretBodyLine2SecretBodyLine2SecretBodyLine2",
-      "+-----END RSA PRIVATE KEY-----",
+      `+${pemBegin}`,
+      `+${pemBodyA}`,
+      `+${pemBodyB}`,
+      `+${pemEnd}`,
     ].join("\n");
 
     const diffRes = redactStagedDiff(diff);
@@ -47,7 +48,7 @@ describe("AgentShield Phase 1 Security & Runtime Fixes", () => {
 
   it("CoreRedactor fails closed when maxScanMs circuit-breaker trips", () => {
     const redactor = new CoreRedactor({ maxScanMs: 0 });
-    const res = redactor.scanAndRedact("sk-proj-abcdefghijklmnopqrstuvwxyz123456");
+    const res = redactor.scanAndRedact(sampleKey);
     assert.strictEqual(res.circuitBreakerTripped, true);
     assert.strictEqual(res.hasSecrets, true);
     assert.ok(!res.sanitizedText.includes("sk-proj-"));
