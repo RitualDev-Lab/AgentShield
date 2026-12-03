@@ -6,11 +6,11 @@ import { createAgentShieldMcpServer } from "../src/mcp-server.js";
 import { SurrogateManager } from "../src/surrogate.js";
 
 describe("AgentShield Phase 1 Security & Runtime Fixes", () => {
-  const sampleKey = ["sk", "proj", "abcdefghijklmnopqrstuvwxyz123456"].join("-");
+  const sampleKey = ["sk", "proj", "aaaabbbbccccddddeeeeffff11112222"].join("-");
   const pemBegin = ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ");
   const pemEnd = ["-----END RSA", "PRIVATE KEY-----"].join(" ");
-  const pemBodyA = ["MIIEowIBAAKCAQEA", "t1234567890abcdefghijklmnopqrstuvwxyzABCDEF"].join("");
-  const pemBodyB = ["SecretBodyLine2", "SecretBodyLine2", "SecretBodyLine2", "SecretBodyLine2"].join("");
+  const pemBodyA = "MIIEowIBAAKCAQEA".concat("aaaa1111".repeat(5));
+  const pemBodyB = "SecretBodyLine2".repeat(4);
 
   it("SurrogateManager redacts BUILTIN_PATTERNS secrets instead of literal 'undefined'", () => {
     const manager = new SurrogateManager();
