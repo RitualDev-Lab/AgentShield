@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 import type { AuditBadgeTier } from "./badge-generator.js";
 import type { FleetAgentTelemetryReport } from "./control-plane.js";
@@ -183,9 +183,11 @@ export class ControlPlaneServer {
     }
   }
 
+  private static readonly COMPARE_SALT = randomBytes(16);
+
   private constantTimeEquals(a: string, b: string): boolean {
-    const digestA = createHash("sha256").update(a, "utf8").digest();
-    const digestB = createHash("sha256").update(b, "utf8").digest();
+    const digestA = scryptSync(a, ControlPlaneServer.COMPARE_SALT, 32);
+    const digestB = scryptSync(b, ControlPlaneServer.COMPARE_SALT, 32);
     return timingSafeEqual(digestA, digestB);
   }
 
@@ -201,12 +203,13 @@ export class ControlPlaneServer {
     const authHeader = req.headers.authorization;
     const apiKeyHeader = req.headers["x-api-key"];
 
-    let token = "";
-    if (typeof authHeader === "string" && authHeader.toLowerCase().startsWith("bearer ")) {
-      token = authHeader.slice(7).trim();
-    } else if (typeof apiKeyHeader === "string" && apiKeyHeader.trim()) {
-      token = apiKeyHeader.trim();
-    }
+    const bearerCredential =
+      typeof authHeader === "string" && authHeader.toLowerCase().startsWith("bearer ")
+        ? authHeader.slice(7).trim()
+        : "";
+    const apiKeyCredential =
+      typeof apiKeyHeader === "string" && apiKeyHeader.trim() ? apiKeyHeader.trim() : "";
+    const token = bearerCredential || apiKeyCredential;
 
     if (!token) {
       return {
@@ -232,7 +235,11 @@ export class ControlPlaneServer {
       }
     }
 
-    const ssoRes = await this.ssoValidator.verifyTokenAsync(token);
+    if (!bearerCredential) {
+      return { authenticated: false, roles: [], error: "Invalid API key" };
+    }
+
+    const ssoRes = await this.ssoValidator.verifyTokenAsync(bearerCredential);
     if (ssoRes.valid && ssoRes.claims) {
       return {
         authenticated: true,

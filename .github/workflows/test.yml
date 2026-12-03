@@ -126,7 +126,7 @@ jobs:
 
       - name: Run Test Suite with Coverage Threshold
         run: >-
-          npx tsx --test --test-concurrency=4 --experimental-test-coverage
+          npx tsx --test --experimental-test-coverage
           --test-coverage-lines=45 --test-coverage-exclude="tests/**"
 
       - name: Verify Live MCP Server & Proxy Tests

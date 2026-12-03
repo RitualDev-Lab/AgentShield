@@ -701,7 +701,7 @@ export class EnterpriseSsoValidator {
       /<(?:[\w-]+:)?SignatureMethod\b[^>]*Algorithm=["']([^"']+)["']/i,
     );
     const refMatch = sigBlock.match(
-      /<(?:[\w-]+:)?Reference\b[^>]*URI=["']([^"']*)["'][^>]*>([\s\S]*?)<\/(?:[\w-]+:)?Reference>/i,
+      /<(?:[\w-]+:)?Reference\b[^>]{0,200}URI=["']([^"']*)["'][^>]{0,200}>([\s\S]*?)<\/(?:[\w-]+:)?Reference>/i,
     );
     if (!signedInfoMatch || !sigValueMatch || !sigMethodMatch || !refMatch) {
       return { valid: false, error: "Incomplete XMLDSig structure in SAMLResponse" };
@@ -835,7 +835,7 @@ export class EnterpriseSsoValidator {
 
     const extractedRoles: string[] = [];
     for (const attr of assertionXml.matchAll(
-      /<(?:[\w-]+:)?Attribute\b[^>]*Name=["'](?:roles?|groups?)["'][^>]*>([\s\S]*?)<\/(?:[\w-]+:)?Attribute>/gi,
+      /<(?:[\w-]+:)?Attribute\b[^>]{0,200}Name=["'](?:roles?|groups?)["'][^>]{0,200}>([\s\S]*?)<\/(?:[\w-]+:)?Attribute>/gi,
     )) {
       for (const vm of attr[1].matchAll(
         /<(?:[\w-]+:)?AttributeValue\b[^>]*>([^<]+)<\/(?:[\w-]+:)?AttributeValue>/gi,

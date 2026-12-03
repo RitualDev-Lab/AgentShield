@@ -1,4 +1,14 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
+
+function trimTrailingSlashes(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 47) end--;
+  return raw.slice(0, end);
+}
+
+function deriveLocalKek(secret: string, version: string): Buffer {
+  return scryptSync(secret, `agentshield-kms:${version}`, 32);
+}
 
 export interface VaultSecretValue {
   key: string;
@@ -355,7 +365,7 @@ export class VaultInjector {
     let wrappedDek = "";
 
     if (kms.provider === "vault" && kms.endpoint) {
-      const url = `${kms.endpoint.replace(/\/+$/, "")}/v1/transit/encrypt/${encodeURIComponent(kms.keyId)}`;
+      const url = `${trimTrailingSlashes(kms.endpoint)}/v1/transit/encrypt/${encodeURIComponent(kms.keyId)}`;
       const res = await fetch(url, {
         method: "POST",
         headers: {
@@ -384,7 +394,7 @@ export class VaultInjector {
       if (!json.CiphertextBlob) throw new Error("AWS KMS missing CiphertextBlob");
       wrappedDek = json.CiphertextBlob;
     } else if (kms.provider === "gcp-kms" && kms.endpoint) {
-      const url = `${kms.endpoint.replace(/\/+$/, "")}/${kms.keyId}:encrypt`;
+      const url = `${trimTrailingSlashes(kms.endpoint)}/${kms.keyId}:encrypt`;
       const res = await fetch(url, {
         method: "POST",
         headers: {
@@ -400,7 +410,7 @@ export class VaultInjector {
     } else {
       const secret = kms.masterWrapSecret || process.env.AGENTSHIELD_KMS_MASTER_KEY;
       if (!secret) throw new Error(`KMS '${kms.provider}' requires endpoint or masterWrapSecret`);
-      const kek = createHash("sha256").update(`${secret}:${keyVersion}`).digest();
+      const kek = deriveLocalKek(secret, keyVersion);
       const wrapIv = randomBytes(12);
       const wrapCipher = createCipheriv("aes-256-gcm", kek, wrapIv);
       const encDek = Buffer.concat([wrapCipher.update(dek), wrapCipher.final()]);
@@ -434,7 +444,7 @@ export class VaultInjector {
   ): Promise<Buffer> {
     let dek: Buffer;
     if (kms.provider === "vault" && kms.endpoint) {
-      const url = `${kms.endpoint.replace(/\/+$/, "")}/v1/transit/decrypt/${encodeURIComponent(kms.keyId)}`;
+      const url = `${trimTrailingSlashes(kms.endpoint)}/v1/transit/decrypt/${encodeURIComponent(kms.keyId)}`;
       const res = await fetch(url, {
         method: "POST",
         headers: {
@@ -463,7 +473,7 @@ export class VaultInjector {
       if (!json.Plaintext) throw new Error("AWS KMS Decrypt missing Plaintext");
       dek = Buffer.from(json.Plaintext, "base64");
     } else if (kms.provider === "gcp-kms" && kms.endpoint) {
-      const url = `${kms.endpoint.replace(/\/+$/, "")}/${kms.keyId}:decrypt`;
+      const url = `${trimTrailingSlashes(kms.endpoint)}/${kms.keyId}:decrypt`;
       const res = await fetch(url, {
         method: "POST",
         headers: {
@@ -480,9 +490,7 @@ export class VaultInjector {
       const secret = kms.masterWrapSecret || process.env.AGENTSHIELD_KMS_MASTER_KEY;
       if (!secret) throw new Error("Missing masterWrapSecret for local-wrap unwrap");
       const [ver, wIv, wTag, wEnc] = envelope.wrappedDek.split(":");
-      const kek = createHash("sha256")
-        .update(`${secret}:${ver || envelope.keyVersion}`)
-        .digest();
+      const kek = deriveLocalKek(secret, ver || envelope.keyVersion);
       const d = createDecipheriv("aes-256-gcm", kek, Buffer.from(wIv, "base64"));
       d.setAuthTag(Buffer.from(wTag, "base64"));
       dek = Buffer.concat([d.update(Buffer.from(wEnc, "base64")), d.final()]);

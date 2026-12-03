@@ -125,14 +125,20 @@ export class VaultKeyBrokerProvider implements IKeyBrokerProvider {
   ) {
     this.vaultAddress = vaultAddress || process.env.VAULT_ADDR;
     this.vaultToken = vaultToken || process.env.VAULT_TOKEN;
-    this.mountPath = mountPath.replace(/^\/+|\/+$/g, "");
+    let start = 0;
+    let end = mountPath.length;
+    while (start < end && mountPath.charCodeAt(start) === 47) start++;
+    while (end > start && mountPath.charCodeAt(end - 1) === 47) end--;
+    this.mountPath = mountPath.slice(start, end);
   }
 
   public async getSurrogate(keyId: string): Promise<SurrogateMapping | null> {
     if (this.vaultAddress && this.vaultToken) {
       try {
+        let baseEnd = this.vaultAddress.length;
+        while (baseEnd > 0 && this.vaultAddress.charCodeAt(baseEnd - 1) === 47) baseEnd--;
         const res = await fetch(
-          `${this.vaultAddress.replace(/\/+$/, "")}/v1/${this.mountPath}/${encodeURIComponent(keyId)}`,
+          `${this.vaultAddress.slice(0, baseEnd)}/v1/${this.mountPath}/${encodeURIComponent(keyId)}`,
           {
             headers: { "X-Vault-Token": this.vaultToken },
             signal: AbortSignal.timeout(5000),
