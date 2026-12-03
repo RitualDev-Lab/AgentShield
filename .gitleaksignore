@@ -1,0 +1,10 @@
+# Historical dummy test tokens and placeholder CLI/HTML snippets
+b2159abbeba0cd03444282c18d04984effcec1ea:tests/surrogate.test.ts:generic-api-key:22
+b2159abbeba0cd03444282c18d04984effcec1ea:tests/surrogate.test.ts:generic-api-key:58
+b2159abbeba0cd03444282c18d04984effcec1ea:tests/surrogate.test.ts:curl-auth-header:8
+b88a29c46775108768c89d3bf619e0a570bb2e3a:tests/sandbox.test.ts:generic-api-key:74
+09a174cc616732eb384f3b1d0c895f135bc059ba:tests/bypass.test.ts:generic-api-key:112
+4844602ae5dfbc0d7ffdf1e34fa457332b38c8c6:tests/bypass.test.ts:generic-api-key:72
+cfab5f8c94b6286e37fe931e3f3d4deb1c33f2d0:tests/enterprise-baseline.test.ts:generic-api-key:56
+cfab5f8c94b6286e37fe931e3f3d4deb1c33f2d0:src/cli.ts:generic-api-key:388
+96678e8525a670d034e278c6f78736e4939a87a7:docs/index.html:generic-api-key:721
