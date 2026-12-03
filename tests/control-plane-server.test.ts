@@ -4,12 +4,17 @@ import { ControlPlaneServer } from "../src/control-plane-server.js";
 import { type RemotePolicyPayload, fetchRemotePolicy } from "../src/remote-policy.js";
 
 describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
+  const testApiKey = "test-control-plane-api-key";
+  const testTelemetryKey = "agentshield-enterprise-telemetry-key-2026";
+  const authHeaders = { Authorization: `Bearer ${testApiKey}` };
   let server: ControlPlaneServer;
   let port: number;
 
   before(async () => {
     server = new ControlPlaneServer({
       port: 0, // Random available port
+      apiKey: testApiKey,
+      telemetryEncryptionKey: testTelemetryKey,
       initialPolicy: {
         policyVersion: "2026.4.1",
         orgId: "org_test_saas_cluster",
@@ -40,8 +45,15 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
     assert.strictEqual(data.service, "agentshield-control-plane");
   });
 
-  it("should serve provisioned organization policies via GET /api/v1/policies/:orgId", async () => {
+  it("should reject unauthenticated requests to protected routes with 401", async () => {
     const res = await fetch(`http://localhost:${port}/api/v1/policies/org_test_saas_cluster`);
+    assert.strictEqual(res.status, 401);
+  });
+
+  it("should serve provisioned organization policies via GET /api/v1/policies/:orgId", async () => {
+    const res = await fetch(`http://localhost:${port}/api/v1/policies/org_test_saas_cluster`, {
+      headers: authHeaders,
+    });
     assert.strictEqual(res.status, 200);
     const policy = (await res.json()) as RemotePolicyPayload;
     assert.strictEqual(policy.orgId, "org_test_saas_cluster");
@@ -69,13 +81,15 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
 
     const putRes = await fetch(`http://localhost:${port}/api/v1/policies/org_test_saas_cluster`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify(updatedPolicy),
     });
     assert.strictEqual(putRes.status, 200);
 
     // Verify GET reflects update immediately
-    const getRes = await fetch(`http://localhost:${port}/api/v1/policies/org_test_saas_cluster`);
+    const getRes = await fetch(`http://localhost:${port}/api/v1/policies/org_test_saas_cluster`, {
+      headers: authHeaders,
+    });
     const policy = (await getRes.json()) as RemotePolicyPayload;
     assert.strictEqual(policy.policyVersion, "2026.5.0-hotfix");
     assert.strictEqual(policy.maskStyle, "asterisk");
@@ -98,7 +112,7 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
 
     const res = await fetch(`http://localhost:${port}/api/v1/telemetry/heartbeat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify(heartbeatPayload),
     });
     assert.strictEqual(res.status, 200);
@@ -121,12 +135,14 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
 
     const postRes = await fetch(`http://localhost:${port}/api/v1/telemetry/incident`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify(incidentPayload),
     });
     assert.strictEqual(postRes.status, 200);
 
-    const getRes = await fetch(`http://localhost:${port}/api/v1/incidents`);
+    const getRes = await fetch(`http://localhost:${port}/api/v1/incidents`, {
+      headers: authHeaders,
+    });
     const data = (await getRes.json()) as {
       incidents: Array<{ command: string; severity: string }>;
     };
@@ -136,7 +152,9 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
   });
 
   it("should return fleet overview statistics via GET /api/v1/overview", async () => {
-    const res = await fetch(`http://localhost:${port}/api/v1/overview`);
+    const res = await fetch(`http://localhost:${port}/api/v1/overview`, {
+      headers: authHeaders,
+    });
     assert.strictEqual(res.status, 200);
     const overview = (await res.json()) as {
       activeNodes: number;
@@ -154,7 +172,7 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
   it("should integrate seamlessly with client fetchRemotePolicy helper", async () => {
     const creds = {
       orgId: "org_test_saas_cluster",
-      token: "mock-bearer-token",
+      token: testApiKey,
       endpoint: `http://localhost:${port}`,
     };
 
@@ -177,7 +195,7 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
 
     const res = await fetch(`http://localhost:${port}/api/v1/policies/push`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({
         orgId: "org_enterprise_fleet",
         policy: pushedPolicy,
@@ -190,7 +208,9 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
     assert.strictEqual(data.policyVersion, "2026.6.0-enterprise");
 
     // Verify policy retrieved matches pushed
-    const verifyRes = await fetch(`http://localhost:${port}/api/v1/policies/org_enterprise_fleet`);
+    const verifyRes = await fetch(`http://localhost:${port}/api/v1/policies/org_enterprise_fleet`, {
+      headers: authHeaders,
+    });
     const fetched = (await verifyRes.json()) as RemotePolicyPayload;
     assert.strictEqual(fetched.policyVersion, "2026.6.0-enterprise");
   });
@@ -213,7 +233,7 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
 
     const postRes = await fetch(`http://localhost:${port}/api/v1/telemetry/encrypted`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({
         orgId: "org_enterprise_fleet",
         encryptedData: enc.ciphertext,
@@ -235,7 +255,7 @@ describe("Phase 2: SaaS Control Plane Server MVP Suite", () => {
 
   it("should connect to real-time SSE audit stream and receive handshake", async () => {
     const streamRes = await fetch(`http://localhost:${port}/api/v1/events/stream`, {
-      headers: { Accept: "text/event-stream" },
+      headers: { Accept: "text/event-stream", ...authHeaders },
     });
     assert.strictEqual(streamRes.status, 200);
     assert.strictEqual(streamRes.headers.get("content-type"), "text/event-stream");

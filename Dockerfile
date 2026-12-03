@@ -18,7 +18,7 @@ LABEL maintainer="RitualDev Lab <team@ritualdev.com>"
 LABEL org.opencontainers.image.title="AgentShield"
 LABEL org.opencontainers.image.description="AI Agent Runtime Defense & Kernel Sandbox Engine"
 LABEL org.opencontainers.image.source="https://github.com/RitualDev-Lab/AgentShield"
-LABEL org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 WORKDIR /app
 
@@ -31,4 +31,4 @@ USER nonroot:nonroot
 ENV NODE_ENV=production
 
 ENTRYPOINT ["/nodejs/bin/node", "dist/cli.js"]
-CMD ["start"]
+CMD ["mcp"]

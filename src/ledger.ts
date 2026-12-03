@@ -42,11 +42,24 @@ export interface LedgerOptions {
 
 let cachedLedgerKey: string | null = null;
 
+export const DEFAULT_LEDGER_PATH = join(homedir(), ".agentshield", "audit.ledger");
+
+export function resolveDefaultLedgerPath(cwd: string = process.cwd()): string {
+  if (process.env.AGENTSHIELD_LEDGER_PATH) {
+    return process.env.AGENTSHIELD_LEDGER_PATH;
+  }
+  const localPath = join(cwd, ".agentshield", "audit.ledger");
+  if (existsSync(localPath)) {
+    return localPath;
+  }
+  return DEFAULT_LEDGER_PATH;
+}
+
 /**
- * Resolves or generates a secure per-installation ledger secret key.
- * Never falls back to a public static salt.
+ * Resolves or generates a persistent per-installation ledger secret key.
+ * Fails closed in production if persistent storage / AGENTSHIELD_LEDGER_KEY is unavailable.
  */
-export function getOrCreateLocalLedgerKey(): string {
+export function getOrCreateLocalLedgerKey(options: { requirePersistent?: boolean } = {}): string {
   if (process.env.AGENTSHIELD_LEDGER_KEY) {
     return process.env.AGENTSHIELD_LEDGER_KEY;
   }
@@ -56,6 +69,7 @@ export function getOrCreateLocalLedgerKey(): string {
 
   const globalDir = join(homedir(), ".agentshield");
   const keyFile = join(globalDir, "ledger.key");
+  const requirePersistent = options.requirePersistent ?? process.env.NODE_ENV === "production";
 
   try {
     if (existsSync(keyFile)) {
@@ -66,21 +80,27 @@ export function getOrCreateLocalLedgerKey(): string {
       }
     }
   } catch {
-    // fallback to generation
+    // handle below
   }
 
-  // Generate per-installation cryptographically secure random key
+  // Generate per-installation cryptographically secure random key and persist with 0600 mode
   const generated = randomBytes(32).toString("hex");
-  cachedLedgerKey = generated;
   try {
     if (!existsSync(globalDir)) {
       mkdirSync(globalDir, { recursive: true, mode: 0o700 });
     }
     writeFileSync(keyFile, generated, { encoding: "utf-8", mode: 0o600 });
-  } catch {
-    // If filesystem write fails, return in-memory generated key
+    cachedLedgerKey = generated;
+    return generated;
+  } catch (err) {
+    if (requirePersistent) {
+      throw new Error(
+        `Unable to persist signing key at ${keyFile} and AGENTSHIELD_LEDGER_KEY is unset (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+    cachedLedgerKey = generated;
+    return generated;
   }
-  return generated;
 }
 
 /**
@@ -100,7 +120,7 @@ export class TamperEvidentLedger {
     "0000000000000000000000000000000000000000000000000000000000000000";
 
   constructor(
-    ledgerPath: string = join(process.cwd(), ".agentshield", "audit.ledger"),
+    ledgerPath: string = resolveDefaultLedgerPath(),
     secretKey: string = getOrCreateLocalLedgerKey(),
     options: LedgerOptions = {},
   ) {
@@ -112,10 +132,13 @@ export class TamperEvidentLedger {
       if (options.keyPair) {
         this.keyPair = options.keyPair;
       } else {
+        const defaultBackend: KeystoreBackend | undefined = process.env.AGENTSHIELD_KEYSTORE as
+          | KeystoreBackend
+          | undefined;
         const adapter = new OsKeystoreAdapter(
           options.keystore || {
             preferredBackend:
-              (process.env.AGENTSHIELD_KEYSTORE as KeystoreBackend | undefined) || "memory",
+              defaultBackend || (process.env.NODE_ENV === "production" ? undefined : "file-0600"),
           },
         );
         this.keyPair = adapter.loadOrCreateKeyPair();

@@ -3,10 +3,12 @@ import {
   type ComplianceAuditReport,
   ComplianceEngine,
   type ComplianceFramework,
+  type RuntimePostureSignals,
 } from "./compliance.js";
 import type { FleetAgentTelemetryReport } from "./control-plane.js";
 import { AgentShieldEngine } from "./engine.js";
 import { type AuditLedgerEntry, TamperEvidentLedger, getOrCreateLocalLedgerKey } from "./ledger.js";
+import { buildValidPdf14 } from "./pdf-builder.js";
 import type { DetectedSecret } from "./types.js";
 
 export interface ComplianceBundleOptions {
@@ -14,6 +16,9 @@ export interface ComplianceBundleOptions {
   auditorEmail?: string;
   frameworks?: ComplianceFramework[];
   includeLedgerEvidence?: boolean;
+  startDate?: string;
+  endDate?: string;
+  runtimePosture?: RuntimePostureSignals;
 }
 
 export type ExecutiveAssessmentStatus =
@@ -86,6 +91,20 @@ export class EnterpriseComplianceBundleGenerator {
     ledgerSigningKey: string = process.env.AGENTSHIELD_LEDGER_KEY || getOrCreateLocalLedgerKey(),
     options: ComplianceBundleOptions = { organizationName: "Enterprise Organization" },
   ): ComplianceAttestationPackage {
+    const startMs = options.startDate ? Date.parse(options.startDate) : Number.NEGATIVE_INFINITY;
+    const endMs = options.endDate ? Date.parse(options.endDate) : Number.POSITIVE_INFINITY;
+    if (options.startDate && Number.isNaN(startMs)) {
+      throw new Error(`Invalid startDate: '${options.startDate}'`);
+    }
+    if (options.endDate && Number.isNaN(endMs)) {
+      throw new Error(`Invalid endDate: '${options.endDate}'`);
+    }
+
+    const windowedLedgerEntries = allLedgerEntries.filter((entry) => {
+      const ts = Date.parse(entry.timestamp);
+      return !Number.isNaN(ts) && ts >= startMs && ts <= endMs;
+    });
+
     const frameworks = options.frameworks || ["soc2", "pci_dss", "hipaa", "iso27001"];
     const totalBlocked = fleetReports.reduce((sum, r) => sum + r.totalCommandsBlocked, 0);
     const totalRedacted = fleetReports.reduce((sum, r) => sum + r.totalSecretsRedacted, 0);
@@ -94,7 +113,7 @@ export class EnterpriseComplianceBundleGenerator {
     const engine = new AgentShieldEngine();
 
     // 1. Inspect ledger entries for unmitigated leaks or quarantined incidents
-    for (const entry of allLedgerEntries) {
+    for (const entry of windowedLedgerEntries) {
       if (entry.verdict === "QUARANTINED") {
         collectedFindings.push({
           patternId: "canary-tripwire-quarantined",
@@ -158,8 +177,19 @@ export class EnterpriseComplianceBundleGenerator {
       }
     }
 
-    // Run compliance evaluation against collected findings
-    const auditReport = ComplianceEngine.evaluate(collectedFindings, totalBlocked, frameworks);
+    // Run compliance evaluation against collected findings and live runtime posture
+    const auditReport = ComplianceEngine.evaluate(
+      collectedFindings,
+      totalBlocked,
+      frameworks,
+      options.runtimePosture
+        ? {
+            ...options.runtimePosture,
+            ledgerVerified: ledgerStatus !== "CORRUPTED",
+            auditEntryCount: windowedLedgerEntries.length,
+          }
+        : undefined,
+    );
 
     // Fail executive status and score if ledger is corrupted
     const isCorrupted = ledgerStatus === "CORRUPTED";
@@ -179,7 +209,7 @@ export class EnterpriseComplianceBundleGenerator {
     const rawPayload = JSON.stringify({
       bundleId,
       fleetReports,
-      ledgerEntriesCount: allLedgerEntries.length,
+      ledgerEntriesCount: windowedLedgerEntries.length,
       headMerkleRoot,
       auditReport,
       signingKeyTrust,
@@ -196,7 +226,7 @@ export class EnterpriseComplianceBundleGenerator {
       complianceScore,
       cryptographicEvidence: {
         ledgerVerificationStatus: ledgerStatus,
-        totalVerifiedBlocks: allLedgerEntries.length,
+        totalVerifiedBlocks: windowedLedgerEntries.length,
         headMerkleRoot,
         signingKeyTrust,
         verificationError,
@@ -422,36 +452,6 @@ export class EnterpriseComplianceBundleGenerator {
 
     lines.push("================================================================================");
 
-    const textContent = lines.join("\n");
-    const escapedText = textContent
-      .replace(/\\/g, "\\\\")
-      .replace(/\(/g, "\\(")
-      .replace(/\)/g, "\\)");
-
-    return `%PDF-1.4
-1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
-2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
-3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
-4 0 obj << /Length ${escapedText.length + 100} >> stream
-BT
-/F1 10 Tf
-40 750 Td
-14 TL
-(${escapedText.split("\n").join(") '\n(")}) Tj
-ET
-endstream endobj
-5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier >> endobj
-xref
-0 6
-0000000000 65535 f 
-0000000009 00000 n 
-0000000058 00000 n 
-0000000115 00000 n 
-0000000227 00000 n 
-0000000400 00000 n 
-trailer << /Size 6 /Root 1 0 R >>
-startxref
-480
-%%EOF`;
+    return buildValidPdf14(lines.join("\n"));
   }
 }

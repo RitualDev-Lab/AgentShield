@@ -1,6 +1,14 @@
 import type { DetectedSecret } from "./types.js";
 
-export type ComplianceFramework = "soc2" | "pci_dss" | "hipaa" | "iso27001";
+export type ComplianceFramework = "soc2" | "pci_dss" | "hipaa" | "iso27001" | "gdpr" | "eu_ai_act";
+
+export interface RuntimePostureSignals {
+  ssoEnabled?: boolean;
+  kernelSandboxActive?: boolean;
+  ledgerVerified?: boolean;
+  siemEnabled?: boolean;
+  auditEntryCount?: number;
+}
 export type ControlStatus = "PASSED" | "FAILED" | "WARNING" | "NOT_ASSESSED";
 
 export interface AssessedControl {
@@ -104,6 +112,7 @@ export class SecretControlAssessmentEngine {
     findings: DetectedSecret[],
     blockedCommandsCount = 0,
     requestedFrameworks: ComplianceFramework[] = ["soc2", "pci_dss", "hipaa", "iso27001"],
+    runtimePosture?: RuntimePostureSignals,
   ): SecretControlAssessmentReport {
     const assessed: AssessedControl[] = [];
     const unassessed: UnassessedControl[] = [];
@@ -395,6 +404,105 @@ export class SecretControlAssessmentEngine {
           ],
         },
       );
+    }
+
+    // ==========================================
+    // 5. GDPR (General Data Protection Regulation)
+    // ==========================================
+    if (requestedFrameworks.includes("gdpr")) {
+      const art32Violations: string[] = [];
+      for (const f of findings) {
+        if (f.severity === "critical" || f.severity === "high") {
+          art32Violations.push(`Personal / system credential exposure: ${f.patternName}`);
+        }
+      }
+      if (runtimePosture && runtimePosture.ledgerVerified === false) {
+        art32Violations.push("Audit ledger cryptographic chain integrity verification failed.");
+      }
+      assessed.push({
+        framework: "gdpr",
+        controlId: "Art.32",
+        name: "Security of Processing & Credential Minimization",
+        description:
+          "Ensures secrets and personal identifiers are redacted before entering inference context or logs.",
+        status: art32Violations.length === 0 ? "PASSED" : "FAILED",
+        violations: art32Violations,
+        assessedAspect:
+          "Streaming egress redaction, secret scanning, and tamper-evident audit verification.",
+      });
+      unassessed.push({
+        framework: "gdpr",
+        controlId: "Art.35",
+        name: "Data Protection Impact Assessment (DPIA)",
+        description: "Organizational DPIA and lawful basis register.",
+        status: "NOT_ASSESSED",
+        reason: "Legal basis and DPIA sign-offs require DPO governance documentation.",
+        requiredExternalEvidence: [
+          "Signed DPIA and Records of Processing Activities (Art. 30 RoPA)",
+          "Data Processing Agreements (DPAs) and SCCs",
+        ],
+      });
+    }
+
+    // ==========================================
+    // 6. EU AI Act (Regulation (EU) 2024/1689)
+    // ==========================================
+    if (requestedFrameworks.includes("eu_ai_act")) {
+      const art12Violations: string[] = [];
+      if (runtimePosture && runtimePosture.ledgerVerified === false) {
+        art12Violations.push("Automatic event logging ledger verification failed.");
+      }
+      if (
+        runtimePosture &&
+        (runtimePosture.auditEntryCount ?? 0) === 0 &&
+        blockedCommandsCount === 0 &&
+        !runtimePosture.siemEnabled
+      ) {
+        art12Violations.push("No live audit trail entries or SIEM stream evidence recorded.");
+      }
+      assessed.push({
+        framework: "eu_ai_act",
+        controlId: "Art.12",
+        name: "Record-Keeping & Automatic Traceability",
+        description:
+          "Maintains tamper-evident execution logs across autonomous tool calls and policy blocks.",
+        status: art12Violations.length === 0 ? "PASSED" : "FAILED",
+        violations: art12Violations,
+        assessedAspect: "Tamper-evident audit ledger continuity and SIEM event traceability.",
+      });
+
+      const art15Violations: string[] = [];
+      if (findings.length > 0) {
+        art15Violations.push(
+          `${findings.length} credential/security exposure(s) detected in agent tool pipeline.`,
+        );
+      }
+      if (runtimePosture && runtimePosture.kernelSandboxActive === false) {
+        art15Violations.push("OS kernel sandbox confinement is disabled in live runtime posture.");
+      }
+      assessed.push({
+        framework: "eu_ai_act",
+        controlId: "Art.15",
+        name: "Accuracy, Robustness & Cybersecurity",
+        description:
+          "Protects autonomous agents against credential leaks, command injection, and sandbox escape.",
+        status: art15Violations.length === 0 ? "PASSED" : "FAILED",
+        violations: art15Violations,
+        assessedAspect: "Kernel sandbox isolation, AST command firewall, and streaming redaction.",
+      });
+
+      unassessed.push({
+        framework: "eu_ai_act",
+        controlId: "Art.9",
+        name: "Risk Management System Governance",
+        description: "Lifecycle risk classification and conformity assessment documentation.",
+        status: "NOT_ASSESSED",
+        reason: "Formal EU Declaration of Conformity requires organizational governance artifacts.",
+        requiredExternalEvidence: [
+          "Signed EU AI Act technical documentation dossier (Annex IV)",
+          "Post-market monitoring and human oversight SOPs (Art. 14)",
+        ],
+      });
     }
 
     // Calculations across assessed controls

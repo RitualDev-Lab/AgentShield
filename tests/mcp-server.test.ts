@@ -1,5 +1,5 @@
-import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { createAgentShieldMcpServer } from "../src/mcp-server.js";
 
 describe("AgentShield Official MCP Server Suite", () => {

@@ -1,4 +1,14 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
+
+function trimTrailingSlashes(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 47) end--;
+  return raw.slice(0, end);
+}
+
+function deriveLocalKek(secret: string, version: string): Buffer {
+  return scryptSync(secret, `agentshield-kms:${version}`, 32);
+}
 
 export interface VaultSecretValue {
   key: string;
@@ -24,6 +34,28 @@ export interface SealedVaultBundle {
   tag: string;
   checksum: string;
   createdAt: string;
+}
+
+export interface KmsEnvelopeConfig {
+  provider: "aws-kms" | "gcp-kms" | "vault" | "local-wrap";
+  keyId: string;
+  keyVersion?: string;
+  endpoint?: string;
+  authToken?: string;
+  namespace?: string;
+  masterWrapSecret?: string;
+}
+
+export interface VaultEnvelopeRecord {
+  v: 1;
+  provider: KmsEnvelopeConfig["provider"];
+  keyId: string;
+  keyVersion: string;
+  wrappedDek: string;
+  iv: string;
+  tag: string;
+  ciphertext: string;
+  aad?: string;
 }
 
 export interface ZeroTrustVaultProvider {
@@ -318,5 +350,171 @@ export class VaultInjector {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Encrypts a payload using envelope encryption (ephemeral 256-bit DEK wrapped by AWS KMS / GCP KMS / HashiCorp Vault or local KEK).
+   */
+  public static async encryptWithKmsEnvelope(
+    plaintext: string | Buffer,
+    kms: KmsEnvelopeConfig,
+    aad?: string,
+  ): Promise<VaultEnvelopeRecord> {
+    const dek = randomBytes(32);
+    const keyVersion = kms.keyVersion || "v1";
+    let wrappedDek = "";
+
+    if (kms.provider === "vault" && kms.endpoint) {
+      const url = `${trimTrailingSlashes(kms.endpoint)}/v1/transit/encrypt/${encodeURIComponent(kms.keyId)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(kms.authToken ? { "X-Vault-Token": kms.authToken } : {}),
+          ...(kms.namespace ? { "X-Vault-Namespace": kms.namespace } : {}),
+        },
+        body: JSON.stringify({ plaintext: dek.toString("base64") }),
+      });
+      if (!res.ok) throw new Error(`Vault transit encrypt failed (${res.status})`);
+      const json = (await res.json()) as { data?: { ciphertext?: string } };
+      if (!json.data?.ciphertext) throw new Error("Vault transit missing ciphertext");
+      wrappedDek = json.data.ciphertext;
+    } else if (kms.provider === "aws-kms" && kms.endpoint) {
+      const res = await fetch(kms.endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-amz-json-1.1",
+          "X-Amz-Target": "TrentService.Encrypt",
+          ...(kms.authToken ? { Authorization: `Bearer ${kms.authToken}` } : {}),
+        },
+        body: JSON.stringify({ KeyId: kms.keyId, Plaintext: dek.toString("base64") }),
+      });
+      if (!res.ok) throw new Error(`AWS KMS Encrypt failed (${res.status})`);
+      const json = (await res.json()) as { CiphertextBlob?: string };
+      if (!json.CiphertextBlob) throw new Error("AWS KMS missing CiphertextBlob");
+      wrappedDek = json.CiphertextBlob;
+    } else if (kms.provider === "gcp-kms" && kms.endpoint) {
+      const url = `${trimTrailingSlashes(kms.endpoint)}/${kms.keyId}:encrypt`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(kms.authToken ? { Authorization: `Bearer ${kms.authToken}` } : {}),
+        },
+        body: JSON.stringify({ plaintext: dek.toString("base64") }),
+      });
+      if (!res.ok) throw new Error(`GCP KMS encrypt failed (${res.status})`);
+      const json = (await res.json()) as { ciphertext?: string };
+      if (!json.ciphertext) throw new Error("GCP KMS missing ciphertext");
+      wrappedDek = json.ciphertext;
+    } else {
+      const secret = kms.masterWrapSecret || process.env.AGENTSHIELD_KMS_MASTER_KEY;
+      if (!secret) throw new Error(`KMS '${kms.provider}' requires endpoint or masterWrapSecret`);
+      const kek = deriveLocalKek(secret, keyVersion);
+      const wrapIv = randomBytes(12);
+      const wrapCipher = createCipheriv("aes-256-gcm", kek, wrapIv);
+      const encDek = Buffer.concat([wrapCipher.update(dek), wrapCipher.final()]);
+      const wrapTag = wrapCipher.getAuthTag();
+      wrappedDek = `${keyVersion}:${wrapIv.toString("base64")}:${wrapTag.toString("base64")}:${encDek.toString("base64")}`;
+    }
+
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", dek, iv);
+    if (aad) cipher.setAAD(Buffer.from(aad, "utf8"));
+    const input = Buffer.isBuffer(plaintext) ? plaintext : Buffer.from(plaintext, "utf8");
+    const ciphertext = Buffer.concat([cipher.update(input), cipher.final()]).toString("base64");
+    const tag = cipher.getAuthTag().toString("base64");
+
+    return {
+      v: 1,
+      provider: kms.provider,
+      keyId: kms.keyId,
+      keyVersion,
+      wrappedDek,
+      iv: iv.toString("base64"),
+      tag,
+      ciphertext,
+      ...(aad ? { aad } : {}),
+    };
+  }
+
+  public static async decryptWithKmsEnvelope(
+    envelope: VaultEnvelopeRecord,
+    kms: KmsEnvelopeConfig,
+  ): Promise<Buffer> {
+    let dek: Buffer;
+    if (kms.provider === "vault" && kms.endpoint) {
+      const url = `${trimTrailingSlashes(kms.endpoint)}/v1/transit/decrypt/${encodeURIComponent(kms.keyId)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(kms.authToken ? { "X-Vault-Token": kms.authToken } : {}),
+          ...(kms.namespace ? { "X-Vault-Namespace": kms.namespace } : {}),
+        },
+        body: JSON.stringify({ ciphertext: envelope.wrappedDek }),
+      });
+      if (!res.ok) throw new Error(`Vault transit decrypt failed (${res.status})`);
+      const json = (await res.json()) as { data?: { plaintext?: string } };
+      if (!json.data?.plaintext) throw new Error("Vault decrypt missing plaintext");
+      dek = Buffer.from(json.data.plaintext, "base64");
+    } else if (kms.provider === "aws-kms" && kms.endpoint) {
+      const res = await fetch(kms.endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-amz-json-1.1",
+          "X-Amz-Target": "TrentService.Decrypt",
+          ...(kms.authToken ? { Authorization: `Bearer ${kms.authToken}` } : {}),
+        },
+        body: JSON.stringify({ CiphertextBlob: envelope.wrappedDek, KeyId: kms.keyId }),
+      });
+      if (!res.ok) throw new Error(`AWS KMS Decrypt failed (${res.status})`);
+      const json = (await res.json()) as { Plaintext?: string };
+      if (!json.Plaintext) throw new Error("AWS KMS Decrypt missing Plaintext");
+      dek = Buffer.from(json.Plaintext, "base64");
+    } else if (kms.provider === "gcp-kms" && kms.endpoint) {
+      const url = `${trimTrailingSlashes(kms.endpoint)}/${kms.keyId}:decrypt`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(kms.authToken ? { Authorization: `Bearer ${kms.authToken}` } : {}),
+        },
+        body: JSON.stringify({ ciphertext: envelope.wrappedDek }),
+      });
+      if (!res.ok) throw new Error(`GCP KMS decrypt failed (${res.status})`);
+      const json = (await res.json()) as { plaintext?: string };
+      if (!json.plaintext) throw new Error("GCP KMS decrypt missing plaintext");
+      dek = Buffer.from(json.plaintext, "base64");
+    } else {
+      const secret = kms.masterWrapSecret || process.env.AGENTSHIELD_KMS_MASTER_KEY;
+      if (!secret) throw new Error("Missing masterWrapSecret for local-wrap unwrap");
+      const [ver, wIv, wTag, wEnc] = envelope.wrappedDek.split(":");
+      const kek = deriveLocalKek(secret, ver || envelope.keyVersion);
+      const d = createDecipheriv("aes-256-gcm", kek, Buffer.from(wIv, "base64"));
+      d.setAuthTag(Buffer.from(wTag, "base64"));
+      dek = Buffer.concat([d.update(Buffer.from(wEnc, "base64")), d.final()]);
+    }
+
+    const decipher = createDecipheriv("aes-256-gcm", dek, Buffer.from(envelope.iv, "base64"));
+    if (envelope.aad) decipher.setAAD(Buffer.from(envelope.aad, "utf8"));
+    decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+    return Buffer.concat([
+      decipher.update(Buffer.from(envelope.ciphertext, "base64")),
+      decipher.final(),
+    ]);
+  }
+
+  public static async rotateKmsEnvelope(
+    envelope: VaultEnvelopeRecord,
+    kms: KmsEnvelopeConfig,
+    newKeyVersion: string,
+  ): Promise<VaultEnvelopeRecord> {
+    const plain = await VaultInjector.decryptWithKmsEnvelope(envelope, kms);
+    return VaultInjector.encryptWithKmsEnvelope(
+      plain,
+      { ...kms, keyVersion: newKeyVersion },
+      envelope.aad,
+    );
   }
 }

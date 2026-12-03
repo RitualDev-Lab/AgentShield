@@ -26,6 +26,8 @@ export interface CoreRedactionOptions {
   entropyThreshold?: number;
   /** Maximum scan budget per text chunk in milliseconds (default: 25ms circuit-breaker) */
   maxScanMs?: number;
+  /** Fail closed by redacting unscanned payload when maxScanMs is exceeded (default: true) */
+  failClosedOnTimeout?: boolean;
   /** Allowlisted literal substrings to ignore */
   allowlist?: string[];
   /** Custom extra linear-time rules */
@@ -121,10 +123,11 @@ export const CORE_SECRET_RULES: CoreSecretRule[] = [
   },
   {
     id: "pem-private-key",
-    name: "PEM Private Key Header",
+    name: "PEM Private Key Block",
     category: "private-key",
     severity: "critical",
-    pattern: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/g,
+    pattern:
+      /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----(?:[^-]|-(?!----END ))*(?:-----END (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----)?/g,
   },
   {
     id: "jwt-token",
@@ -332,6 +335,28 @@ export class CoreRedactor {
     sanitized += input.slice(lastPos);
 
     const elapsedMs = Number((performance.now() - startedAt).toFixed(3));
+    const failClosedOnTimeout = overrideOptions.failClosedOnTimeout ?? true;
+    if (circuitBreakerTripped && failClosedOnTimeout) {
+      const token = makeRedactionToken("scan-timeout", input);
+      const timeoutFinding: CoreRedactionFinding = {
+        ruleId: "scan-timeout",
+        ruleName: "Scanner Latency Circuit-Breaker Tripped (Fail-Closed)",
+        category: "generic",
+        severity: "critical",
+        line: 1,
+        column: 1,
+        redacted: token,
+      };
+      return {
+        hasSecrets: true,
+        totalFound: findings.length + 1,
+        findings: [...findings, timeoutFinding],
+        sanitizedText: token,
+        elapsedMs,
+        circuitBreakerTripped: true,
+      };
+    }
+
     return {
       hasSecrets: findings.length > 0,
       totalFound: findings.length,
@@ -358,15 +383,42 @@ export class CoreRedactor {
 
     let currentFile = "unknown";
     let currentLineNum = 0;
+    let inPemBlock = false;
+    let pemStartLine = 0;
+    let pemBuffer: string[] = [];
+
+    const flushPemBlock = () => {
+      if (!inPemBlock) return;
+      const joined = pemBuffer.join("\n");
+      const token = makeRedactionToken("pem-private-key", joined);
+      findings.push({
+        ruleId: "pem-private-key",
+        ruleName: "PEM Private Key Block",
+        category: "private-key",
+        severity: "critical",
+        file: currentFile,
+        line: pemStartLine,
+        column: 1,
+        redacted: token,
+      });
+      outputLines.push(`+${token}`);
+      for (let i = 1; i < pemBuffer.length; i++) {
+        outputLines.push("+[AGENTSHIELD_REDACTED:PEM-PRIVATE-KEY:BODY]");
+      }
+      inPemBlock = false;
+      pemBuffer = [];
+    };
 
     for (const rawLine of lines) {
       if (rawLine.startsWith("+++ b/")) {
+        flushPemBlock();
         currentFile = rawLine.slice(6).trim();
         filesSeen.add(currentFile);
         outputLines.push(rawLine);
         continue;
       }
       if (rawLine.startsWith("@@ ")) {
+        flushPemBlock();
         const hunkMatch = rawLine.match(/\+(\d+)/);
         currentLineNum = hunkMatch ? Number.parseInt(hunkMatch[1], 10) - 1 : 0;
         outputLines.push(rawLine);
@@ -375,6 +427,24 @@ export class CoreRedactor {
       if (rawLine.startsWith("+") && !rawLine.startsWith("+++")) {
         currentLineNum++;
         const content = rawLine.slice(1);
+        if (inPemBlock) {
+          pemBuffer.push(content);
+          if (
+            /-----END (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----/.test(content)
+          ) {
+            flushPemBlock();
+          }
+          continue;
+        }
+        if (
+          /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----/.test(content) &&
+          !/-----END (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----/.test(content)
+        ) {
+          inPemBlock = true;
+          pemStartLine = currentLineNum;
+          pemBuffer = [content];
+          continue;
+        }
         const res = this.scanAndRedact(content, overrideOptions);
         if (res.hasSecrets) {
           for (const f of res.findings) {
@@ -390,11 +460,13 @@ export class CoreRedactor {
         }
         continue;
       }
+      flushPemBlock();
       if (!rawLine.startsWith("-") && !rawLine.startsWith("\\")) {
         currentLineNum++;
       }
       outputLines.push(rawLine);
     }
+    flushPemBlock();
 
     return {
       passed: findings.length === 0,

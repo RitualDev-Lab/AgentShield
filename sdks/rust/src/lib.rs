@@ -57,7 +57,7 @@ pub struct RedactResult {
     #[serde(rename = "sanitizedText")]
     pub sanitized_text: String,
     pub findings: Vec<Finding>,
-    #[serde(rename = "redactedCount")]
+    #[serde(rename = "totalFound", alias = "redactedCount")]
     pub redacted_count: usize,
 }
 
@@ -211,12 +211,22 @@ mod tests {
                 "raw": "sk-proj-test",
                 "redacted": "[AGENT_SHIELD:OPENAI:abc]"
             }],
-            "redactedCount": 1
+            "totalFound": 1
         }"#;
         let parsed: RedactResult = serde_json::from_str(payload).expect("valid redact payload");
         assert!(parsed.has_secrets);
         assert_eq!(parsed.redacted_count, 1);
         assert_eq!(parsed.findings[0].pattern_id, "openai-key");
+
+        let legacy_payload = r#"{
+            "hasSecrets": true,
+            "sanitizedText": "key=[AGENT_SHIELD:OPENAI:abc]",
+            "findings": [],
+            "redactedCount": 2
+        }"#;
+        let legacy_parsed: RedactResult =
+            serde_json::from_str(legacy_payload).expect("valid legacy redact payload");
+        assert_eq!(legacy_parsed.redacted_count, 2);
     }
 
     #[test]

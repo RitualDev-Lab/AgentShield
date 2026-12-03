@@ -60,7 +60,32 @@ type RedactResult struct {
 	HasSecrets    bool      `json:"hasSecrets"`
 	SanitizedText string    `json:"sanitizedText"`
 	Findings      []Finding `json:"findings"`
-	RedactedCount int       `json:"redactedCount"`
+	RedactedCount int       `json:"totalFound"`
+}
+
+// UnmarshalJSON decodes sidecar ScanResult payloads (`totalFound`) while remaining
+// backward-compatible with legacy payloads that emit `redactedCount`.
+func (r *RedactResult) UnmarshalJSON(data []byte) error {
+	type redactResultAlias struct {
+		HasSecrets    bool      `json:"hasSecrets"`
+		SanitizedText string    `json:"sanitizedText"`
+		Findings      []Finding `json:"findings"`
+		TotalFound    *int      `json:"totalFound"`
+		RedactedCount *int      `json:"redactedCount"`
+	}
+	var aux redactResultAlias
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	r.HasSecrets = aux.HasSecrets
+	r.SanitizedText = aux.SanitizedText
+	r.Findings = aux.Findings
+	if aux.TotalFound != nil {
+		r.RedactedCount = *aux.TotalFound
+	} else if aux.RedactedCount != nil {
+		r.RedactedCount = *aux.RedactedCount
+	}
+	return nil
 }
 
 // CommandInspection holds the sandbox evaluation for a shell command.
