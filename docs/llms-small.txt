@@ -1,0 +1,6 @@
+# AgentShield (Compact)
+> Zero-Leak Secret Defense & OS Kernel Sandbox for Autonomous AI Coding Agents (`@ritualdev-lab/agentshield` v0.2.2).
+Canonical Product Page: https://ritualdev.in/agentshield/ | Docs: https://ritualdev-lab.github.io/AgentShield/ | Repo: https://github.com/RitualDev-Lab/AgentShield
+CLI Demo: `npx @ritualdev-lab/agentshield demo` | Scan: `npx @ritualdev-lab/agentshield scan .env` | Exec: `npx @ritualdev-lab/agentshield exec "<cmd>"`
+Python SDK: `pip install agentshield-defense` | GitHub Action: `RitualDev-Lab/setup-agentshield`
+Full Reference: https://ritualdev-lab.github.io/AgentShield/llms-full.txt

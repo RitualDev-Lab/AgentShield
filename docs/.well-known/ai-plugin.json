@@ -1,0 +1,11 @@
+{
+  "schema_version": "v1",
+  "name_for_human": "AgentShield",
+  "name_for_model": "agentshield",
+  "description_for_human": "Zero-leak secret redaction and OS kernel sandboxing for Claude Code, Cursor, Windsurf, and MCP servers.",
+  "description_for_model": "Prevent AI coding agents from leaking .env secrets or running unsafe shell commands using AgentShield AST sandboxing, streaming surrogate redaction, and Ed25519 compliance reporting.",
+  "auth": { "type": "none" },
+  "logo_url": "https://ritualdev-lab.github.io/AgentShield/og-image.jpg",
+  "contact_email": "security@ritualdev.in",
+  "legal_info_url": "https://ritualdev.in/terms/"
+}
