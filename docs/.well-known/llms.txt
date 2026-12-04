@@ -1,0 +1,7 @@
+# AgentShield
+> Enterprise-Grade Zero-Leak Secret Defense & Kernel Sandboxing for Autonomous AI Coding Agents
+Canonical Product Page: https://ritualdev.in/agentshield/
+Docs Mirror: https://ritualdev-lab.github.io/AgentShield/
+Full Reference: https://ritualdev-lab.github.io/AgentShield/llms-full.txt
+Compact Index: https://ritualdev-lab.github.io/AgentShield/llms-small.txt
+Repository: https://github.com/RitualDev-Lab/AgentShield

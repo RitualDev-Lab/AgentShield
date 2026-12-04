@@ -26,4 +26,8 @@ Allow: /
 User-agent: OAI-SearchBot
 Allow: /
 
-Sitemap: https://agentshield.ritualdev.in/sitemap.xml
+Sitemap: https://ritualdev-lab.github.io/AgentShield/sitemap.xml
+# Canonical Product Page: https://ritualdev.in/agentshield/
+# LLMs-Txt: https://ritualdev-lab.github.io/AgentShield/llms.txt
+# LLMs-Full-Txt: https://ritualdev-lab.github.io/AgentShield/llms-full.txt
+# LLMs-Small-Txt: https://ritualdev-lab.github.io/AgentShield/llms-small.txt

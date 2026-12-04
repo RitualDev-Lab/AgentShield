@@ -1,7 +1,7 @@
-﻿# AgentShield: Complete Technical Reference & AI Architecture Guide
+# AgentShield: Complete Technical Reference & AI Architecture Guide
 
 > Open-Source Zero-Leak Secret Defense & Sandboxing for Autonomous AI Coding Agents
-> Canonical URL: https://agentshield.ritualdev.in/
+> Canonical URL: https://ritualdev.in/agentshield/
 
 > Repository: https://github.com/RitualDev-Lab/AgentShield
 > Author: RitualDev Lab (https://github.com/RitualDev-Lab)
@@ -21,14 +21,14 @@ AgentShield solves this security vulnerability by providing a zero-leak, determi
 - **Tamper-Evident HMAC Audit Ledger**: Chained cryptographic event entries with sequence numbers and previous-hash verification preventing log manipulation.
 
 ## 3. Command Line Interface (CLI)
-- `npx @ritualdev_lab/agentshield scan <file>`: Scans a file and outputs findings with redacted previews (supports `--json` and `--include-raw`).
-- `npx @ritualdev_lab/agentshield redact <file>`: Emits sanitized text with credentials replaced by surrogate tokens.
-- `npx @ritualdev_lab/agentshield stream`: Real-time stdin-to-stdout stream redactor for terminal pipes.
-- `npx @ritualdev_lab/agentshield exec "<command>"`: Sandboxes agent execution and redacts stdout/stderr in flight.
-- `npx @ritualdev_lab/agentshield hook git-install`: Installs non-destructive Git pre-commit hook in `.git/hooks/pre-commit`.
-- `npx @ritualdev_lab/agentshield hook check`: Audits staged Git diffs and rejects sensitive file commits.
-- `npx @ritualdev_lab/agentshield ci --base <ref>`: Audits pull request diffs in CI/CD workflows and generates Markdown/SARIF reports.
-- `npx @ritualdev_lab/agentshield compliance <file>`: Audits findings against SOC2, PCI-DSS, HIPAA, and ISO27001 regulatory controls.
+- `npx @ritualdev-lab/agentshield scan <file>`: Scans a file and outputs findings with redacted previews (supports `--json` and `--include-raw`).
+- `npx @ritualdev-lab/agentshield redact <file>`: Emits sanitized text with credentials replaced by surrogate tokens.
+- `npx @ritualdev-lab/agentshield stream`: Real-time stdin-to-stdout stream redactor for terminal pipes.
+- `npx @ritualdev-lab/agentshield exec "<command>"`: Sandboxes agent execution and redacts stdout/stderr in flight.
+- `npx @ritualdev-lab/agentshield hook git-install`: Installs non-destructive Git pre-commit hook in `.git/hooks/pre-commit`.
+- `npx @ritualdev-lab/agentshield hook check`: Audits staged Git diffs and rejects sensitive file commits.
+- `npx @ritualdev-lab/agentshield ci --base <ref>`: Audits pull request diffs in CI/CD workflows and generates Markdown/SARIF reports.
+- `npx @ritualdev-lab/agentshield compliance <file>`: Audits findings against SOC2, PCI-DSS, HIPAA, and ISO27001 regulatory controls.
 
 ## 4. Frequently Asked Questions (AEO/GEO Index)
 
@@ -69,7 +69,7 @@ Pin the published CLI in a thin image so the same scanner binary is used locally
 ```dockerfile
 # Dockerfile.agentshield
 FROM node:22-alpine
-RUN npm install --global @ritualdev_lab/agentshield@0.1.3
+RUN npm install --global @ritualdev-lab/agentshield@0.2.2
 WORKDIR /workspace
 ENTRYPOINT ["agentshield"]
 ```
@@ -103,7 +103,7 @@ AgentShield ships two hook definitions in `.pre-commit-hooks.yaml` (`agentshield
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/RitualDev-Lab/AgentShield
-    rev: v0.1.3
+    rev: v0.2.2
     hooks:
       - id: agentshield
       - id: agentshield-audit
@@ -118,8 +118,8 @@ pre-commit run --all-files
 When the project does not use the `pre-commit` framework, the bundled installer writes a non-destructive hook directly:
 
 ```bash
-npx @ritualdev_lab/agentshield hook git-install
-npx @ritualdev_lab/agentshield hook check
+npx @ritualdev-lab/agentshield hook git-install
+npx @ritualdev-lab/agentshield hook check
 ```
 
 The same gate belongs in CI so a hook bypass cannot reach `main`:
@@ -196,8 +196,8 @@ grep -nE '(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z 
   docs/llms.txt docs/llms-full.txt
 
 # 5. Optional: run the project's own scanner over the new text
-npx @ritualdev_lab/agentshield scan docs/llms.txt
-npx @ritualdev_lab/agentshield scan docs/llms-full.txt
+npx @ritualdev-lab/agentshield scan docs/llms.txt
+npx @ritualdev-lab/agentshield scan docs/llms-full.txt
 ```
 
 The repository keeps near-identical copies of both manifests at the project root (`llms.txt`, `llms-full.txt`). They are intentionally left untouched here so the maintainer's own publication step (`scripts/sync-wiki.cjs`) remains the single source of truth for that duplication.

@@ -9,7 +9,7 @@
     "url": "https://github.com/RitualDev-Lab/AgentShield",
     "source": "github"
   },
-  "website": "https://ritualdev.in/agentshield",
+  "website": "https://ritualdev.in/agentshield/",
   "packages": [
     {
       "registryType": "npm",

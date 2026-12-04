@@ -7,31 +7,33 @@
   <meta name="description" content="Enterprise-grade zero-leak secret defense, interactive AST shell sandbox, real-time prompt redaction, and CI/CD security gate for Claude Code, Cursor, Windsurf, Codex, and Antigravity.">
   <meta name="keywords" content="AgentShield, AI agent security, secret redaction, prompt injection defense, Claude Code, Cursor, Windsurf, Codex, Antigravity, MCP security, Shannon entropy">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-  <link rel="canonical" href="https://agentshield.ritualdev.in/">
+  <link rel="canonical" href="https://ritualdev.in/agentshield/">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="alternate icon" href="favicon.ico">
   <link rel="alternate" type="text/plain" href="llms.txt" title="AgentShield LLMs.txt Context for AI Agents">
   <link rel="alternate" type="text/plain" href="llms-full.txt" title="AgentShield Full LLMs Context">
+  <link rel="alternate" type="text/plain" href="llms-small.txt" title="AgentShield Compact LLMs Context">
+  <link rel="alternate" type="text/plain" href=".well-known/llms.txt" title="AgentShield RFC LLMs Context">
   <link rel="alternate" type="application/rss+xml" title="AgentShield Security Updates &amp; Changelog" href="feed.xml">
   <link rel="dns-prefetch" href="https://fonts.googleapis.com">
   <link rel="dns-prefetch" href="https://fonts.gstatic.com">
 
   <!-- Open Graph / Social Media -->
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://agentshield.ritualdev.in/">
+  <meta property="og:url" content="https://ritualdev.in/agentshield/">
   <meta property="og:title" content="AgentShield — Zero-Leak Secret Defense for Autonomous AI Agents">
   <meta property="og:description" content="Enterprise-grade zero-leak secret defense, interactive AST shell sandbox, and CI/CD security gate for autonomous AI coding agents.">
-  <meta property="og:image" content="https://agentshield.ritualdev.in/og-image.jpg">
+  <meta property="og:image" content="https://ritualdev-lab.github.io/AgentShield/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:type" content="image/jpeg">
 
   <!-- Twitter Cards -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:url" content="https://agentshield.ritualdev.in/">
+  <meta name="twitter:url" content="https://ritualdev.in/agentshield/">
   <meta name="twitter:title" content="AgentShield — Zero-Leak Secret Defense for Autonomous AI Agents">
   <meta name="twitter:description" content="Enterprise-grade zero-leak secret defense, interactive AST shell sandbox, and CI/CD security gate for autonomous AI coding agents.">
-  <meta name="twitter:image" content="https://agentshield.ritualdev.in/og-image.jpg">
+  <meta name="twitter:image" content="https://ritualdev-lab.github.io/AgentShield/og-image.jpg">
 
   <!-- JSON-LD Structured Data (AEO & GEO Optimization) -->
   <script type="application/ld+json">
@@ -41,10 +43,13 @@
       {
         "@type": "SoftwareApplication",
         "name": "AgentShield",
-        "url": "https://agentshield.ritualdev.in/",
+        "url": "https://ritualdev.in/agentshield/",
         "operatingSystem": "macOS, Linux, Windows",
         "applicationCategory": "SecurityApplication",
-        "softwareVersion": "0.1.1",
+        "softwareVersion": "0.2.2",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "codeRepository": "https://github.com/RitualDev-Lab/AgentShield",
+        "downloadUrl": "https://www.npmjs.com/package/@ritualdev-lab/agentshield",
         "description": "Zero-leak secret defense layer, AST shell sandbox, and Git pre-commit security gate tailored specifically for autonomous AI coding agents.",
         "offers": {
           "@type": "Offer",
@@ -54,7 +59,13 @@
         "author": {
           "@type": "Organization",
           "name": "RitualDev Lab",
-          "url": "https://github.com/RitualDev-Lab"
+          "url": "https://ritualdev.in/",
+          "sameAs": [
+            "https://github.com/RitualDev-Lab",
+            "https://github.com/RitualDev-Lab/AgentShield",
+            "https://www.npmjs.com/package/@ritualdev-lab/agentshield",
+            "https://pypi.org/project/agentshield-defense/"
+          ]
         }
       },
       {
@@ -95,19 +106,19 @@
             "@type": "HowToStep",
             "name": "Scan Configuration and Environment Files",
             "text": "Run npx @ritualdev-lab/agentshield scan .env to uncover hardcoded credentials and high-entropy API tokens.",
-            "url": "https://agentshield.ritualdev.in/#quickstart"
+            "url": "https://ritualdev.in/agentshield/#quickstart"
           },
           {
             "@type": "HowToStep",
             "name": "Install Git Pre-Commit Hook",
             "text": "Run npx @ritualdev-lab/agentshield hook git-install to install local hooks that block accidental credential commits.",
-            "url": "https://agentshield.ritualdev.in/#quickstart"
+            "url": "https://ritualdev.in/agentshield/#quickstart"
           },
           {
             "@type": "HowToStep",
             "name": "Run Agent in Micro-Sandbox",
             "text": "Wrap agent bash execution using npx @ritualdev-lab/agentshield exec <command> to intercept risky commands like cat .env in real time.",
-            "url": "https://agentshield.ritualdev.in/#playground"
+            "url": "https://ritualdev.in/agentshield/#playground"
           }
         ]
       }
@@ -1554,7 +1565,7 @@
               &nbsp;&nbsp;"args": [<span class="arg">"-y"</span>, <span class="arg">"devshelf"</span>, <span class="arg">"mcp"</span>]<br>
               }<br>
               <span class="comment"># Discover tools &amp; verify zero-leak audits!</span>
-              <button class="copy-btn" onclick="copySnippet('npx -y devshelf mcp')">Copy</button>
+              <button class="copy-btn" onclick="copySnippet('npx -y @ritualdev-lab/devshelf mcp')">Copy</button>
             </div>
           </div>
         </div>
@@ -1919,8 +1930,8 @@
           </div>
           <div class="pricing-desc">Commercial sponsorship badging for tools backed by DevShelf & AgentShield. (Clearly labeled as a paid sponsorship to preserve directory neutrality).</div>
           <div class="code-block" style="margin-top: 1rem; font-size: 0.75rem;">
-            [![Secured by AgentShield](https://img.shields.io/badge/Secured%20by-AgentShield%20%E2%98%85%20Sponsor-ec4899?logo=shield&logoColor=white&style=flat-square)](https://agentshield.ritualdev.in/)
-            <button class="copy-btn" onclick="copySnippet('[![Secured by AgentShield](https://img.shields.io/badge/Secured%20by-AgentShield%20%E2%98%85%20Sponsor-ec4899?logo=shield&logoColor=white&style=flat-square)](https://agentshield.ritualdev.in/)')">Copy</button>
+            [![Secured by AgentShield](https://img.shields.io/badge/Secured%20by-AgentShield%20%E2%98%85%20Sponsor-ec4899?logo=shield&logoColor=white&style=flat-square)](https://ritualdev.in/agentshield/)
+            <button class="copy-btn" onclick="copySnippet('[![Secured by AgentShield](https://img.shields.io/badge/Secured%20by-AgentShield%20%E2%98%85%20Sponsor-ec4899?logo=shield&logoColor=white&style=flat-square)](https://ritualdev.in/agentshield/)')">Copy</button>
           </div>
           <div style="margin-top: 1.25rem;">
             <button onclick="openDodoCheckout('sponsor-verified-badge')" class="btn-pricing btn-pricing-primary" style="background: linear-gradient(135deg, #ec4899, #8b5cf6); border: none; cursor: pointer; width: 100%;">
@@ -1934,7 +1945,7 @@
           <div class="pricing-tier-name" style="color: #38bdf8;">DevShelf Spotlight &amp; Top Placement</div>
           <div style="margin: 1.25rem 0; display: flex; align-items: center; gap: 0.5rem;">
             <span style="font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; color: #38bdf8; background: rgba(6, 182, 212, 0.1); padding: 0.25rem 0.6rem; border-radius: 6px; border: 1px solid rgba(6, 182, 212, 0.25);">
-              520+ Dev Tools Reach
+              634+ Dev Tools Reach
             </span>
           </div>
           <div class="pricing-desc">Featured sticky placement in target DevShelf category, SEO spotlight card, and full Verified Sponsor badge.</div>
@@ -1947,6 +1958,25 @@
               <span>Book Spotlight ($79 via Dodo) ➔</span>
             </button>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Grounded FAQ Section (Matches JSON-LD FAQPage) -->
+    <section id="faq" style="max-width: 1120px; margin: 3rem auto; padding: 0 1.5rem;">
+      <h2 style="font-size: 1.75rem; font-weight: 800; margin-bottom: 1.25rem; text-align: center;">Frequently Asked Questions</h2>
+      <div style="display: grid; gap: 1rem;">
+        <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 12px; padding: 1.25rem;">
+          <h3 style="font-size: 1.05rem; margin-bottom: 0.5rem;">How does AgentShield prevent AI coding assistants from leaking credentials?</h3>
+          <p style="color: #94a3b8; font-size: 0.92rem;">AgentShield intercepts agent shell commands via AST normalization (blocking <code>cat .env</code>, <code>printenv</code>, <code>awk</code>, <code>dd</code>, and <code>curl</code> with tokens) and substitutes exposed secrets in prompt streams with deterministic SHA-256 surrogate tokens.</p>
+        </div>
+        <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 12px; padding: 1.25rem;">
+          <h3 style="font-size: 1.05rem; margin-bottom: 0.5rem;">Is AgentShield cloud-based or local-first?</h3>
+          <p style="color: #94a3b8; font-size: 0.92rem;">AgentShield is strictly local-first and air-gapped with zero external telemetry, keeping all code, credentials, and logs securely on the developer's workstation.</p>
+        </div>
+        <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 12px; padding: 1.25rem;">
+          <h3 style="font-size: 1.05rem; margin-bottom: 0.5rem;">Which AI coding agents are supported by AgentShield?</h3>
+          <p style="color: #94a3b8; font-size: 0.92rem;">AgentShield supports Claude Code, Cursor, Windsurf, OpenAI Codex, Google Antigravity, and all tools implementing the Model Context Protocol (MCP).</p>
         </div>
       </div>
     </section>
@@ -1971,7 +2001,7 @@
   <!-- Modern Footer -->
   <footer>
     <div class="footer-links">
-      <a href="https://agentshield.ritualdev.in/">Home</a>
+      <a href="https://ritualdev.in/agentshield/">Home</a>
       <a href="#guide">Run Guide</a>
       <a href="#pricing">Pricing</a>
       <a href="vs/gitleaks.html">vs Gitleaks</a>
@@ -1986,7 +2016,7 @@
       <a href="llms-full.txt">llms-full.txt</a>
     </div>
     <p>Maintained with 💜 by <a href="https://github.com/RitualDev-Lab" style="color: #c084fc; text-decoration: none;">RitualDev Lab</a> • Licensed under Apache 2.0</p>
-    <p style="margin-top: 0.35rem; color: #64748b; font-size: 0.8rem;">Canonical Domain: <a href="https://agentshield.ritualdev.in/" style="color: #64748b; text-decoration: none;">AgentShield.ritualdev.in</a></p>
+    <p style="margin-top: 0.35rem; color: #64748b; font-size: 0.8rem;">Canonical Product Page: <a href="https://ritualdev.in/agentshield/" style="color: #64748b; text-decoration: none;">ritualdev.in/agentshield/</a></p>
   </footer>
 
   <!-- Interactive Terminal & Live Redaction Scripts -->
