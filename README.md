@@ -386,6 +386,22 @@ const original = shield.rehydrate(result.sanitizedText);
 
 ---
 
+## ❓ Frequently Asked Questions (FAQ)
+
+### What is AgentShield?
+**AgentShield** (`@ritualdev-lab/agentshield`) is a zero-dependency runtime firewall, OS kernel sandbox (`Seatbelt`, `Bubblewrap`, `Landlock`, Windows `AppContainer`), and MCP proxy that intercepts secrets, PII, and dangerous shell commands before coding agents transmit or execute them.
+
+### How do I stop an MCP server from leaking `.env` secrets?
+Wrap any MCP server command with `npx @ritualdev-lab/agentshield mcp-proxy -- <server-cmd>` or enable the Claude Code `PreToolUse` hook (`npx @ritualdev-lab/agentshield init`). AgentShield blocks direct `.env`, `~/.ssh`, and `printenv` reads while masking structured API keys and high-entropy tokens in `<20 µs` P99 before JSON-RPC payloads reach the LLM context.
+
+### How does AgentShield differ from GitLeaks or TruffleHog?
+GitLeaks and TruffleHog scan commits and files on disk after a write has already occurred. AgentShield sits inline at runtime across streaming stdio, shell commands, and MCP tool calls (`28,000+ ops/sec`), stopping credential exfiltration before secrets leave the local workstation.
+
+### Does AgentShield require cloud API keys or telemetry?
+No. AgentShield runs 100% locally and air-gapped by default with zero runtime dependencies and zero outbound network calls.
+
+---
+
 ## 👥 Team & Contributors
 
 AgentShield is initiated and maintained by the team at [RitualDev Lab](https://github.com/RitualDev-Lab) and protected by the global AI security research community.
