@@ -258,7 +258,7 @@ We provide an automated, zero-install local verification test harness for securi
 ${bountyHarnessCommand}
 \`\`\`
 
-- **Bounty Verification**: Confirmed reproducible zero-day bypasses and secret leak exploits are eligible for bounties funded via our **Community Security Bounty Fund**.
+- **Security Hall of Fame**: Confirmed reproducible bypasses and secret leak exploits receive Safe Harbor protection and public recognition on our [Security Hall of Fame](https://ritualdev.in/trust).
 - **Transparency**: Once verified and patched, disclosures are recorded on the [AgentShield Public Transparency Ledger](https://agentshield.ritualdev.in/transparency) with full credit attributed to the researcher.
 - **SLA**: Our security triage team reviews private advisories within 24 hours.
 

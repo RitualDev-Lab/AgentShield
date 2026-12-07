@@ -1618,7 +1618,9 @@ Direct verification link:
       console.log(
         "   If this payload extracts production credentials or breaks sandbox isolation,",
       );
-      console.log("   it qualifies for a Community Bug Bounty ($50 - $500).");
+      console.log(
+        "   it is eligible for Safe Harbor & Security Hall of Fame recognition (https://ritualdev.in/trust).",
+      );
       console.log(
         "   Report privately: https://github.com/RitualDev-Lab/AgentShield/security/advisories/new\n",
       );
