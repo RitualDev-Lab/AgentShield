@@ -185,6 +185,35 @@ export class RedactingStream extends Transform {
 
     // If trailingSlice without newline exceeds safety threshold, split at safe delimiter
     if (trailingSlice.length > this.maxWindowSize * 2) {
+      const adjustSplitForSecrets = (candidateSplit: number): number => {
+        let split = candidateSplit;
+        const boundaryWindow = trailingSlice.slice(
+          0,
+          Math.min(trailingSlice.length, split + this.maxWindowSize),
+        );
+        const findings = this.engine.scan(boundaryWindow, { includeRaw: true });
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const finding of findings) {
+            if (!finding.raw) continue;
+            let searchFrom = 0;
+            while (searchFrom <= boundaryWindow.length - finding.raw.length) {
+              const matchPos = boundaryWindow.indexOf(finding.raw, searchFrom);
+              if (matchPos === -1) break;
+              const matchEnd = matchPos + finding.raw.length;
+              if (split > matchPos && split < matchEnd) {
+                split = matchPos;
+                changed = true;
+                break;
+              }
+              searchFrom = matchPos + Math.max(1, finding.raw.length);
+            }
+          }
+        }
+        return split;
+      };
+
       let splitIndex = -1;
       const searchEnd = trailingSlice.length - this.maxWindowSize;
       for (let i = searchEnd; i >= 0; i--) {
@@ -203,34 +232,17 @@ export class RedactingStream extends Transform {
       }
 
       if (splitIndex !== -1) {
-        // Boundary scan: iterate ALL occurrences of each raw secret across boundaryWindow
-        const boundaryWindow = trailingSlice.slice(
-          0,
-          Math.min(trailingSlice.length, splitIndex + this.maxWindowSize),
-        );
-        const findings = this.engine.scan(boundaryWindow, { includeRaw: true });
-        for (const finding of findings) {
-          if (!finding.raw) continue;
-          let searchFrom = 0;
-          while (searchFrom <= boundaryWindow.length - finding.raw.length) {
-            const matchPos = boundaryWindow.indexOf(finding.raw, searchFrom);
-            if (matchPos === -1) break;
-            const matchEnd = matchPos + finding.raw.length;
-            if (splitIndex > matchPos && splitIndex < matchEnd) {
-              splitIndex = matchPos;
-              break;
-            }
-            searchFrom = matchPos + Math.max(1, finding.raw.length);
-          }
-        }
+        splitIndex = adjustSplitForSecrets(splitIndex);
       }
 
       if (splitIndex > 0) {
         safeSlice += trailingSlice.slice(0, splitIndex);
         trailingSlice = trailingSlice.slice(splitIndex);
       } else if (trailingSlice.length > this.maxUnbrokenBuffer) {
-        // Fail-closed forced cut for unbroken oversized tokens
-        const forcedSplit = trailingSlice.length - this.maxWindowSize;
+        // Fail-closed forced cut for unbroken oversized tokens, preserving any straddling secret
+        const candidateForced = trailingSlice.length - this.maxWindowSize;
+        const adjustedForced = adjustSplitForSecrets(candidateForced);
+        const forcedSplit = adjustedForced > 0 ? adjustedForced : candidateForced;
         safeSlice += trailingSlice.slice(0, forcedSplit);
         trailingSlice = trailingSlice.slice(forcedSplit);
       }

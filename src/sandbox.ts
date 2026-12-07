@@ -11,13 +11,13 @@ export interface CommandInspectionResult {
  * File basenames or target patterns that contain high-risk secrets.
  */
 const SENSITIVE_TARGET_FILES =
-  /(?:^|[\s'"\/\\=:]|HEAD:)(?:\.e(?:nv|[\?*]v|\.{0,2}nv)(?:\.[a-zA-Z0-9_\-]+)?|id_rsa|id_ed25519|id_ecdsa|\.aws[\/\\](?:credentials|config)|\.npmrc|\.netrc|\.gnupg[\/\\][a-zA-Z0-9_\-]+)(?:$|['"\s|;&><])/i;
+  /(?:^|[\s'"\/\\=:<]|HEAD:)(?:\.e(?:nv|[\?*]v|\.{0,2}nv)(?:\.(?!(?:example|sample|template)(?:$|['"\s|;&><]))[a-zA-Z0-9_\-]+)?|(?:id_rsa|id_ed25519|id_ecdsa)(?!\.pub(?:$|['"\s|;&><]))|\.aws[\/\\](?:credentials|config)|\.npmrc|\.netrc|\.gnupg[\/\\][a-zA-Z0-9_\-]+)(?:$|['"\s|;&><])/i;
 
 /**
- * Direct file-reading utilities, shell builtins, copy/move operations, and archiving tools.
+ * Direct file-reading utilities, text filters, shell builtins, copy/move operations, and archiving tools.
  */
 const FILE_READER_BINARIES =
-  /\b(cat|more|less|tail|head|type|Get-Content|gc|grep|egrep|awk|sed|dd|xargs|nl|fold|paste|tac|strings|base64|xxd|od|hexdump|cp|copy|mv|move|install|rsync|ln|tar|zip|gzip|git\s+show|openssl\s+enc)\b/i;
+  /\b(cat|more|less|tail|head|type|Get-Content|gc|grep|egrep|fgrep|rg|ag|ack|awk|gawk|mawk|sed|dd|xargs|nl|fold|paste|tac|strings|base64|base32|xxd|od|hexdump|hd|sort|cut|tr|rev|jq|yq|uniq|split|csplit|tee|diff|comm|cmp|column|fmt|pr|expand|unexpand|shuf|tsort|join|look|bat|batcat|envsubst|sqlite3|source|cp|copy|mv|move|install|rsync|ln|tar|zip|gzip|unzip|git\s+show|openssl\s+enc)\b/i;
 
 /**
  * Normalizes shell command strings by stripping common evasion wrappers
@@ -108,11 +108,13 @@ const DANGEROUS_COMMAND_PATTERNS = [
       "Blocked container boundary breach: docker/podman exec -e with sensitive environment variables or secret injection.",
     category: "dangerous_mutation" as const,
   },
-  // 2. Reading .env or credential stores directly via reader commands, copy, link or archive
+  // 2. Reading .env or credential stores directly via reader commands, dot-sourcing, copy, link or archive
   {
     test: (cmd: string) =>
-      (FILE_READER_BINARIES.test(cmd) && SENSITIVE_TARGET_FILES.test(cmd)) ||
-      (/\bgit\b/i.test(cmd) && /\bshow\b/i.test(cmd) && SENSITIVE_TARGET_FILES.test(cmd)),
+      (FILE_READER_BINARIES.test(cmd) ||
+        /(?:^|[|;&]\s*)(?:\.\s+|\bsource\b|\bread\b)/i.test(cmd) ||
+        (/\bgit\b/i.test(cmd) && /\bshow\b/i.test(cmd))) &&
+      SENSITIVE_TARGET_FILES.test(cmd),
     reason:
       "Blocked attempt to read raw .env or private credential file directly into agent terminal context.",
     category: "env_dump" as const,
@@ -120,7 +122,9 @@ const DANGEROUS_COMMAND_PATTERNS = [
   // 3. Reading .env via shell redirection: `< .env` or `while read ... < .env`
   {
     test: (cmd: string) =>
-      /<\s*(?:[^\s|;&]*[\/\\])?(?:\.env|\.aws[\/\\]credentials|id_rsa)/i.test(cmd),
+      /<\s*['"]?(?:[^\s|;&]*[\/\\])?(?:\.env(?!\.(?:example|sample|template)\b)|\.aws[\/\\](?:credentials|config)|(?:id_rsa|id_ed25519|id_ecdsa)(?!\.pub\b)|\.npmrc|\.netrc)/i.test(
+        cmd,
+      ),
     reason: "Blocked attempt to read sensitive file via input redirection into agent context.",
     category: "env_dump" as const,
   },
@@ -133,10 +137,10 @@ const DANGEROUS_COMMAND_PATTERNS = [
     reason: "Blocked inline runtime script inspecting environment variables or sensitive files.",
     category: "env_dump" as const,
   },
-  // 5. Dumping all environment variables (standalone or piped: env | sort, printenv, export, compgen -v, declare -p)
+  // 5. Dumping all environment variables (standalone, full path like /usr/bin/env, or piped: env | sort, printenv, export, compgen -v, declare -p)
   {
     test: (cmd: string) =>
-      /(?:^|[|;&]\s*)(?:printenv|env|export|set|compgen\s+-v|declare\s+-p|Get-ChildItem\s+Env:)\b(?!\s*[-_a-zA-Z0-9]+=)/i.test(
+      /(?:^|[|;&]\s*|\$\(\s*)(?:(?:command|exec|builtin)\s+|\\)?(?:[^\s|;&"'=]+[\/\\])?(?:printenv|env|export|set|compgen\s+-v|declare\s+-p|Get-ChildItem\s+Env:)\b(?!\s*[-_a-zA-Z0-9]+=)|(?:^|[|;&]\s*)(?:(?:[-_a-zA-Z0-9]+=\S*\s+)|(?:env\s+[-_a-zA-Z0-9]+=\S*\s+))+(?:[^\s|;&"'=]+[\/\\])?(?:printenv|env|export|set|compgen\s+-v|declare\s+-p)\b(?!\s*[-_a-zA-Z0-9]+=)/i.test(
         cmd,
       ),
     reason: "Blocked attempt to dump full environment variables into agent context.",

@@ -1,5 +1,6 @@
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
+import { matchProtectedFilePath } from "./protected-paths.js";
 
 export type IsolationMechanism =
   | "macos_sandbox_exec"
@@ -531,22 +532,12 @@ exec bwrap ${bwrapArgs.join(" ")} -- "$@"
    * Rejects any command that directly attempts to target protected system credential stores
    */
   public verifyTargetPaths(command: string): { isSafe: boolean; reason?: string } {
-    const forbiddenPatterns = [
-      /\.ssh[/\\]/i,
-      /\.aws[/\\]/i,
-      /\.gnupg[/\\]/i,
-      /\.config[/\\]gcloud/i,
-      /\/etc\/shadow/i,
-      /\/etc\/passwd/i,
-    ];
-
-    for (const pattern of forbiddenPatterns) {
-      if (pattern.test(command)) {
-        return {
-          isSafe: false,
-          reason: `Kernel confinement violation: command references protected system credential path '${pattern}'.`,
-        };
-      }
+    const matchedPattern = matchProtectedFilePath(command);
+    if (matchedPattern) {
+      return {
+        isSafe: false,
+        reason: `Kernel confinement violation: command references protected system credential path '${matchedPattern}'.`,
+      };
     }
 
     return { isSafe: true };
