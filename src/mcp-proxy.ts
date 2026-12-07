@@ -1,5 +1,6 @@
 import { AgentShieldEngine } from "./engine.js";
 import type { McpInspectionVerdict, McpJsonRpcRequest, McpJsonRpcResponse } from "./mcp-types.js";
+import { findProtectedFileInParams } from "./protected-paths.js";
 
 /**
  * Inline Model Context Protocol (MCP) Proxy Interceptor:
@@ -93,8 +94,19 @@ export class McpProxyInterceptor {
         }
       }
 
-      // Check all parameters (arguments, uri, headers, etc.) for secret leaks
+      // Check all parameters across tools/call, resources/read, prompts/get, etc. for protected file paths
       if (request.params && typeof request.params === "object") {
+        const protectedPath = findProtectedFileInParams(request.params);
+        if (protectedPath) {
+          return {
+            isBlocked: true,
+            reason: `Access to protected credential resource '${protectedPath}' via '${request.method}' is forbidden by policy.`,
+            redactedCount: 0,
+            ruleTriggered: "MCP-PROTECTED-RESOURCE",
+          };
+        }
+
+        // Scrub any secrets inside parameters before server delivery
         const { sanitized, redactedCount, ruleTriggered } = this.sanitizeDeep(request.params);
         if (redactedCount > 0) {
           return {

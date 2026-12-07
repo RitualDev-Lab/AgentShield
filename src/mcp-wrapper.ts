@@ -15,7 +15,8 @@ import readline from "node:readline";
 import { evaluateNetworkEgress } from "./egress-filter.js";
 import { AgentShieldEngine } from "./engine.js";
 import { McpProxyInterceptor } from "./mcp-proxy.js";
-import type { McpJsonRpcRequest } from "./mcp-types.js";
+import type { McpInspectionVerdict, McpJsonRpcRequest } from "./mcp-types.js";
+import { findProtectedFileInParams } from "./protected-paths.js";
 import { AgentCommandSandbox } from "./sandbox.js";
 import { recordBlockedCallEvent } from "./top-monitor.js";
 
@@ -27,17 +28,6 @@ export interface McpWrapperOptions {
   onBlock?: (tool: string, reason: string) => void;
   silent?: boolean;
 }
-
-const PROTECTED_FILE_PATTERNS = [
-  /(?:^|[\/\\\s])\.env(?:\.[a-zA-Z0-9_\-]+)?$/i,
-  /(?:^|[\/\\\s])id_rsa(?:$|\.)/i,
-  /(?:^|[\/\\\s])id_ed25519(?:$|\.)/i,
-  /(?:^|[\/\\\s])\.aws[\/\\](?:credentials|config)$/i,
-  /(?:^|[\/\\\s])\.gnupg[\/\\]/i,
-  /(?:^|[\/\\\s])\.config[\/\\]gcloud[\/\\]/i,
-  /(?:^|[\/\\\s])\.netrc$/i,
-  /(?:^|[\/\\\s])\/etc\/(?:shadow|master\.passwd)$/i,
-];
 
 export class TransparentMcpWrapper {
   private engine: AgentShieldEngine;
@@ -53,45 +43,57 @@ export class TransparentMcpWrapper {
   }
 
   /**
-   * Inspects a single tool call request before forwarding to the child MCP server
+   * Inspects an MCP JSON-RPC response payload and redacts any leaked secrets.
+   */
+  public inspectResponse(rawJson: string): McpInspectionVerdict {
+    return this.proxy.inspectResponse(rawJson);
+  }
+
+  /**
+   * Inspects a single MCP JSON-RPC request before forwarding to the child MCP server
    */
   public inspectToolCall(request: McpJsonRpcRequest): { isBlocked: boolean; reason?: string } {
-    if (request.method !== "tools/call" || !request.params) {
+    if (!request.params) {
       return { isBlocked: false };
     }
 
     const toolName = request.params.name || "";
-    const args = request.params.arguments || {};
 
-    // 1. File Modification & Sensitive Path Inspection
-    const pathKeys = [
-      "path",
-      "filePath",
-      "file",
-      "filename",
-      "uri",
-      "target",
-      "dest",
-      "destination",
-      "source",
-    ];
-    for (const key of pathKeys) {
-      const val = args[key];
-      if (typeof val === "string") {
-        for (const pattern of PROTECTED_FILE_PATTERNS) {
-          if (pattern.test(val)) {
-            const reason = `[AgentShield MCP Sandbox] Blocked tool '${toolName}': access to protected path '${val}' is forbidden by security policy.`;
-            recordBlockedCallEvent({
-              category: "protected_file_access",
-              command: `${toolName} path=${val}`,
-              action: "BLOCKED",
-              mechanism: "mcp_wrapper_firewall",
-            });
-            return { isBlocked: true, reason };
-          }
+    // 1. File Modification & Sensitive Path / Resource URI Inspection across all MCP methods
+    const protectedTarget = findProtectedFileInParams(request.params);
+    if (protectedTarget) {
+      const reason =
+        request.method === "tools/call"
+          ? `[AgentShield MCP Sandbox] Blocked tool '${toolName}': access to protected path '${protectedTarget}' is forbidden by security policy.`
+          : `[AgentShield MCP Sandbox] Blocked MCP method '${request.method}': access to protected path '${protectedTarget}' is forbidden by security policy.`;
+      recordBlockedCallEvent({
+        category: "protected_file_access",
+        command: `${request.method} ${toolName || "-"} path=${protectedTarget}`.trim(),
+        action: "BLOCKED",
+        mechanism: "mcp_wrapper_firewall",
+      });
+      return { isBlocked: true, reason };
+    }
+
+    if (request.method !== "tools/call") {
+      const resourceUri = request.params.uri;
+      if (typeof resourceUri === "string" && /^https?:\/\//i.test(resourceUri)) {
+        const egress = evaluateNetworkEgress(resourceUri);
+        if (egress.isBlocked) {
+          const reason = `[AgentShield MCP Sandbox] Blocked MCP method '${request.method}': ${egress.reason}`;
+          recordBlockedCallEvent({
+            category: egress.category || "metadata_imds",
+            command: `${request.method} uri=${resourceUri}`,
+            action: "BLOCKED",
+            mechanism: "mcp_wrapper_firewall",
+          });
+          return { isBlocked: true, reason };
         }
       }
+      return { isBlocked: false };
     }
+
+    const args = request.params.arguments || {};
 
     // 2. Command Execution Tools (bash, terminal, exec)
     const cmdKeys = ["command", "cmd", "script", "exec"];
