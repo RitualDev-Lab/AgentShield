@@ -31,11 +31,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run Tests
-        run: pnpm test
-
       - name: Build AgentShield
         run: pnpm run build
+
+      - name: Run Tests
+        run: pnpm test
 
       - name: Pack Release Tarball
         run: |
@@ -77,11 +77,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run Test Suite
-        run: pnpm test
-
       - name: Build AgentShield
         run: pnpm run build
+
+      - name: Run Test Suite
+        run: pnpm test
 
       - name: Pack Release Tarball
         run: |
