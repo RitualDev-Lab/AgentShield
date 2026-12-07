@@ -17,7 +17,7 @@ export function createAgentShieldMcpServer(): McpServer {
 
   const server = new McpServer({
     name: "io.github.ritualdev-lab/agentshield",
-    version: AGENTSHIELD_VERSION || "0.2.2",
+    version: AGENTSHIELD_VERSION || "0.2.3",
   });
 
   // Tool 1: agentshield_scan — Scan prompt text, code, or tool outputs for 60+ secret formats
@@ -136,7 +136,7 @@ export function createAgentShieldMcpServer(): McpServer {
             text: JSON.stringify(
               {
                 ...report,
-                engineVersion: AGENTSHIELD_VERSION || "0.2.2",
+                engineVersion: AGENTSHIELD_VERSION || "0.2.3",
                 sandboxReady: report.overallStatus === "READY",
               },
               null,
@@ -159,7 +159,7 @@ export async function runAgentShieldMcpStdio(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(
-    `[AgentShield MCP Server] Active over stdio transport (v${AGENTSHIELD_VERSION || "0.2.2"})`,
+    `[AgentShield MCP Server] Active over stdio transport (v${AGENTSHIELD_VERSION || "0.2.3"})`,
   );
 }
 

@@ -34,7 +34,7 @@ Submit a report privately via GitHub's Coordinated Vulnerability Disclosure:
 
 ### Option 2: Direct Security Team Dispatch
 Email our engineering response team:
-- **Email**: [`security@ritualdev.in`](mailto:security@ritualdev.in)
+- **Email**: [`developer@ritualdev.in`](mailto:developer@ritualdev.in)
 - **Subject**: `[SECURITY VULNERABILITY] @ritualdev-lab/agentshield`
 - **PGP Encryption**: Available upon request.
 
@@ -52,7 +52,7 @@ RitualDev Studio will **never** pursue legal action against security researchers
 - Provide us reasonable time to release a patch before public disclosure.
 - Avoid accessing, destroying, or exfiltrating user data or production environments.
 
-Researchers reporting verified vulnerabilities will be credited on our **[Security Hall of Fame](https://ritualdev.in/trust)**.
+Researchers reporting verified vulnerabilities under Safe Harbor are credited on our **[Security Hall of Fame](https://ritualdev.in/trust)** (note: this project does not pay monetary bounties).
 
 ---
 

@@ -379,7 +379,7 @@ const original = shield.rehydrate(result.sanitizedText);
 ---
 
 - **Live Documentation**: [https://agentshield.ritualdev.in/](https://agentshield.ritualdev.in/)
-- **Bug Bounty Program**: Read our [SECURITY.md](SECURITY.md) for rewards ($50 – $500).
+- **Security Policy & Hall of Fame**: Read [SECURITY.md](SECURITY.md) for Coordinated Vulnerability Disclosure (GitHub Advisories / `developer@ritualdev.in`), Safe Harbor, and Hall of Fame recognition.
 - **Open Governance Charter**: Read our [GOVERNANCE.md](GOVERNANCE.md) for project stewardship.
 - **Grant Applications**: Review our [GRANTS.md](GRANTS.md) dossier for NLnet, OpenSSF & Mozilla.
 - **Contributing**: Check out [CONTRIBUTING.md](CONTRIBUTING.md) to add new secret patterns.
