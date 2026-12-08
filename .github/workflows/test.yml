@@ -59,9 +59,7 @@ jobs:
       - name: Run Python SDK Tests
         env:
           PYTHONPATH: sdks/python
-        run: |
-          python -m pip install --quiet pytest || true
-          python -m pytest sdks/python/tests -q || python -B -m unittest discover -s sdks/python/tests
+        run: python -B -m unittest discover -s sdks/python/tests -v
 
       - name: Run Performance Benchmark
         run: pnpm run benchmark
@@ -127,7 +125,10 @@ jobs:
       - name: Run Test Suite with Coverage Threshold
         run: >-
           npx tsx --test --experimental-test-coverage
-          --test-coverage-lines=45 --test-coverage-exclude="tests/**"
+          --test-coverage-lines=45
+          --test-coverage-exclude="tests/**"
+          --test-coverage-exclude="dist/**"
+          tests/*.test.ts
 
       - name: Verify Live MCP Server & Proxy Tests
         run: npx tsx --test tests/mcp-server.test.ts tests/mcp-proxy.test.ts tests/mcp-wrapper.test.ts

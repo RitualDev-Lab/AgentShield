@@ -19,8 +19,8 @@ test("Phase 10: E2B / Daytona cloud sandbox template ships hardened Dockerfile, 
   assert.ok(existsSync(readmePath), "README.md must exist");
 
   const dockerfile = readFileSync(dockerfilePath, "utf8");
-  assert.match(dockerfile, /@ritualdev-lab\/agentshield@>=0\.2\.2/);
-  assert.match(dockerfile, /@ritualdev-lab\/dbshield@>=0\.2\.1/);
+  assert.match(dockerfile, /@ritualdev-lab\/agentshield@(?:0\.2\.[2-9]|>=0\.2\.2)/);
+  assert.match(dockerfile, /@ritualdev-lab\/dbshield@(?:0\.2\.[1-9]|>=0\.2\.1)/);
   assert.match(dockerfile, /USER 10001:10001/);
   assert.match(dockerfile, /RITUAL_AIR_GAPPED=1/);
   assert.match(dockerfile, /DBSHIELD_SAFETY_TIER=STRICT/);

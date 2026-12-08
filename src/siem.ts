@@ -7,6 +7,7 @@ export interface SiemEvent {
   severity: "critical" | "high" | "medium" | "low";
   source: string;
   actor: string;
+  orgId?: string;
   details: {
     ruleId?: string;
     ruleName?: string;

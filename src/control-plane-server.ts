@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 import type { AuditBadgeTier } from "./badge-generator.js";
 import type { FleetAgentTelemetryReport } from "./control-plane.js";
@@ -40,6 +40,7 @@ export interface ScopedApiKeyConfig {
 
 export interface ControlPlaneServerOptions {
   port?: number;
+  host?: string;
   apiKey?: string;
   roleKeys?: ScopedApiKeyConfig[];
   initialPolicy?: RemotePolicyPayload;
@@ -108,10 +109,12 @@ export class ControlPlaneServer {
   private policies: Map<string, RemotePolicyPayload> = new Map();
   private heartbeats: Map<string, FleetAgentTelemetryReport> = new Map();
   private incidents: ControlPlaneIncidentEvent[] = [];
-  private sseClients: Set<ServerResponse> = new Set();
+  private sseClients: Map<ServerResponse, { orgId?: string }> = new Map();
+  private authFailures: Map<string, number[]> = new Map();
   private apiKey: string;
   private roleKeys: ScopedApiKeyConfig[];
   private port: number;
+  private host: string;
   private telemetryEncryptionKey: string;
   public webhookStreamer: EnterpriseWebhookStreamer;
   public ssoValidator: EnterpriseSsoValidator;
@@ -122,6 +125,7 @@ export class ControlPlaneServer {
   constructor(options: ControlPlaneServerOptions = {}) {
     const isProduction = process.env.NODE_ENV === "production";
     this.port = options.port !== undefined ? options.port : 3000;
+    this.host = options.host || "127.0.0.1";
 
     const resolvedApiKey =
       options.apiKey ||
@@ -183,12 +187,53 @@ export class ControlPlaneServer {
     }
   }
 
-  private static readonly COMPARE_SALT = randomBytes(16);
+  private static readonly AUTH_FAILURE_WINDOW_MS = 60_000;
+  private static readonly AUTH_FAILURE_LIMIT = 30;
 
   private constantTimeEquals(a: string, b: string): boolean {
-    const digestA = scryptSync(a, ControlPlaneServer.COMPARE_SALT, 32);
-    const digestB = scryptSync(b, ControlPlaneServer.COMPARE_SALT, 32);
-    return timingSafeEqual(digestA, digestB);
+    const bufA = Buffer.from(a, "utf8");
+    const bufB = Buffer.from(b, "utf8");
+    const slotSize = Math.max(bufA.length, bufB.length, 64);
+    const paddedA = Buffer.alloc(slotSize + 4);
+    const paddedB = Buffer.alloc(slotSize + 4);
+    paddedA.writeUInt32BE(bufA.length, 0);
+    paddedB.writeUInt32BE(bufB.length, 0);
+    bufA.copy(paddedA, 4);
+    bufB.copy(paddedB, 4);
+    return timingSafeEqual(paddedA, paddedB);
+  }
+
+  private getClientIp(req: IncomingMessage): string {
+    return req.socket?.remoteAddress || "unknown";
+  }
+
+  private isAuthRateLimited(clientIp: string): boolean {
+    const now = Date.now();
+    const entries = this.authFailures.get(clientIp);
+    if (!entries || entries.length === 0) return false;
+    const recent = entries.filter((ts) => now - ts < ControlPlaneServer.AUTH_FAILURE_WINDOW_MS);
+    if (recent.length === 0) {
+      this.authFailures.delete(clientIp);
+      return false;
+    }
+    this.authFailures.set(clientIp, recent);
+    return recent.length >= ControlPlaneServer.AUTH_FAILURE_LIMIT;
+  }
+
+  private recordAuthFailure(clientIp: string): void {
+    const now = Date.now();
+    if (this.authFailures.size > 1000) {
+      this.authFailures.clear();
+    }
+    const existing = (this.authFailures.get(clientIp) || []).filter(
+      (ts) => now - ts < ControlPlaneServer.AUTH_FAILURE_WINDOW_MS,
+    );
+    existing.push(now);
+    this.authFailures.set(clientIp, existing);
+  }
+
+  private clearAuthFailures(clientIp: string): void {
+    this.authFailures.delete(clientIp);
   }
 
   private async authenticateRequest(req: IncomingMessage): Promise<{
@@ -293,11 +338,22 @@ export class ControlPlaneServer {
   }
 
   /**
-   * Broadcasts an audit event in real-time to all connected Server-Sent Events subscribers
+   * Broadcasts an audit event in real-time to tenant-matched Server-Sent Events subscribers
    */
-  public broadcastEvent(eventType: string, data: unknown): void {
+  public broadcastEvent(eventType: string, data: unknown, orgId?: string): void {
+    const inferredOrgId =
+      orgId ??
+      (data &&
+      typeof data === "object" &&
+      "orgId" in data &&
+      typeof (data as { orgId?: unknown }).orgId === "string"
+        ? (data as { orgId: string }).orgId
+        : undefined);
     const message = `event: ${eventType}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const client of this.sseClients) {
+    for (const [client, meta] of this.sseClients.entries()) {
+      if (meta.orgId && meta.orgId !== inferredOrgId) {
+        continue;
+      }
       try {
         client.write(message);
       } catch {
@@ -317,7 +373,7 @@ export class ControlPlaneServer {
         });
       });
 
-      this.server.listen(this.port, () => {
+      this.server.listen(this.port, this.host, () => {
         const address = this.server?.address();
         const actualPort = typeof address === "object" && address ? address.port : this.port;
         this.port = actualPort;
@@ -330,7 +386,7 @@ export class ControlPlaneServer {
 
   public async stop(): Promise<void> {
     return new Promise((resolve) => {
-      for (const client of this.sseClients) {
+      for (const client of this.sseClients.keys()) {
         try {
           client.end();
         } catch {
@@ -518,6 +574,12 @@ export class ControlPlaneServer {
 
     // POST /api/v1/auth/sso/verify (Authenticates presented SSO JWT/JWKS or SAMLResponse via ssoValidator)
     if (pathname === "/api/v1/auth/sso/verify" && method === "POST") {
+      const clientIp = this.getClientIp(req);
+      if (this.isAuthRateLimited(clientIp)) {
+        res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "60" });
+        res.end(JSON.stringify({ valid: false, error: "Too many failed authentication attempts" }));
+        return;
+      }
       try {
         const body = await readBody();
         const parsed = JSON.parse(body) as {
@@ -529,14 +591,17 @@ export class ControlPlaneServer {
           ? this.ssoValidator.verifySamlAssertion(parsed.samlResponse, { orgId: parsed.orgId })
           : await this.ssoValidator.verifyTokenAsync(parsed.token || "");
         if (result.valid && result.claims) {
+          this.clearAuthFailures(clientIp);
           const sessionToken = this.ssoValidator.issueSessionToken(result.claims);
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ valid: true, claims: result.claims, sessionToken }));
         } else {
+          this.recordAuthFailure(clientIp);
           res.writeHead(401, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ valid: false, error: result.error }));
         }
       } catch {
+        this.recordAuthFailure(clientIp);
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "Invalid verification payload" }));
       }
@@ -544,12 +609,20 @@ export class ControlPlaneServer {
     }
 
     // Enforce API Key / SSO authentication on all remaining Control Plane routes (fail closed)
+    const clientIp = this.getClientIp(req);
+    if (this.isAuthRateLimited(clientIp)) {
+      res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "60" });
+      res.end(JSON.stringify({ error: "Too many failed authentication attempts" }));
+      return;
+    }
     const auth = await this.authenticateRequest(req);
     if (!auth.authenticated) {
+      this.recordAuthFailure(clientIp);
       res.writeHead(401, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: auth.error || "Unauthorized" }));
       return;
     }
+    this.clearAuthFailures(clientIp);
 
     // GET /api/v1/policies/:orgId
     const policyGetMatch = pathname.match(/^\/api\/v1\/policies\/([^/]+)$/);
@@ -620,13 +693,16 @@ export class ControlPlaneServer {
         "Access-Control-Allow-Origin": "*",
       });
 
-      this.sseClients.add(res);
+      this.sseClients.set(res, { orgId: auth.orgId });
+      const scopedSubscriberCount = Array.from(this.sseClients.values()).filter(
+        (c) => !auth.orgId || c.orgId === auth.orgId,
+      ).length;
 
       res.write(": connected\n\n");
       res.write(
         `event: connected\ndata: ${JSON.stringify({
           status: "connected",
-          subscriberCount: this.sseClients.size,
+          subscriberCount: scopedSubscriberCount,
           timestamp: new Date().toISOString(),
         })}\n\n`,
       );
@@ -668,13 +744,21 @@ export class ControlPlaneServer {
         payload.policy.updatedAt = new Date().toISOString();
         this.policies.set(targetOrg, payload.policy);
 
-        // Broadcast policy push to all active real-time SSE streams
-        this.broadcastEvent("policy_push", {
-          orgId: targetOrg,
-          policy: payload.policy,
-          targetAgents: payload.targetAgents || ["*"],
-          timestamp: payload.policy.updatedAt,
-        });
+        // Broadcast policy push to tenant-matched real-time SSE streams
+        this.broadcastEvent(
+          "policy_push",
+          {
+            orgId: targetOrg,
+            policy: payload.policy,
+            targetAgents: payload.targetAgents || ["*"],
+            timestamp: payload.policy.updatedAt,
+          },
+          targetOrg,
+        );
+
+        const deliveredStreamsCount = Array.from(this.sseClients.values()).filter(
+          (c) => !c.orgId || c.orgId === targetOrg,
+        ).length;
 
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
@@ -682,7 +766,7 @@ export class ControlPlaneServer {
             success: true,
             orgId: targetOrg,
             policyVersion: payload.policy.policyVersion,
-            deliveredStreamsCount: this.sseClients.size,
+            deliveredStreamsCount,
             timestamp: payload.policy.updatedAt,
           }),
         );
@@ -737,21 +821,31 @@ export class ControlPlaneServer {
         }
 
         let reportType = "unknown";
+        const decryptedOrgId = typeof decrypted.orgId === "string" ? decrypted.orgId : undefined;
+        if (auth.orgId && decryptedOrgId && decryptedOrgId !== auth.orgId) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Forbidden: organization scope mismatch" }));
+          return;
+        }
+        const effectiveOrgId = auth.orgId || decryptedOrgId || payload.orgId;
         if (
           decrypted.agentId &&
           decrypted.hostname &&
           typeof decrypted.totalCommandsExecuted === "number"
         ) {
-          const report = decrypted as unknown as FleetAgentTelemetryReport;
+          const report = {
+            ...(decrypted as unknown as FleetAgentTelemetryReport),
+            ...(effectiveOrgId ? { orgId: effectiveOrgId } : {}),
+          };
           const key = `${report.agentId}@${report.hostname}`;
           this.heartbeats.set(key, report);
-          this.broadcastEvent("heartbeat", report);
+          this.broadcastEvent("heartbeat", report, effectiveOrgId);
           reportType = "heartbeat";
         } else if (decrypted.severity || decrypted.command || decrypted.ruleCategory) {
           const event = decrypted as Partial<ControlPlaneIncidentEvent>;
           const incident: ControlPlaneIncidentEvent = {
             id: `inc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            orgId: event.orgId || payload.orgId || "default",
+            orgId: effectiveOrgId || "default",
             agentId: event.agentId || "unknown-agent",
             agentRuntime: event.agentRuntime || "generic",
             hostname: event.hostname || "localhost",
@@ -763,7 +857,7 @@ export class ControlPlaneServer {
           };
           this.incidents.unshift(incident);
           if (this.incidents.length > 500) this.incidents.pop();
-          this.broadcastEvent("incident", incident);
+          this.broadcastEvent("incident", incident, incident.orgId);
           reportType = "incident";
         }
 
@@ -798,9 +892,11 @@ export class ControlPlaneServer {
           res.end(JSON.stringify({ error: "Forbidden: organization scope mismatch" }));
           return;
         }
+        const reportOrgId = auth.orgId || (report as { orgId?: string }).orgId;
+        const storedReport = reportOrgId ? { ...report, orgId: reportOrgId } : report;
         const key = `${report.agentId}@${report.hostname}`;
-        this.heartbeats.set(key, report);
-        this.broadcastEvent("heartbeat", report);
+        this.heartbeats.set(key, storedReport);
+        this.broadcastEvent("heartbeat", storedReport, reportOrgId);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ success: true, registeredNodes: this.heartbeats.size }));
       } catch {
@@ -837,10 +933,10 @@ export class ControlPlaneServer {
         // Retain last 500 incidents in memory
         if (this.incidents.length > 500) this.incidents.pop();
 
-        // Broadcast to connected SSE streams
-        this.broadcastEvent("incident", incident);
+        // Broadcast to tenant-matched connected SSE streams
+        this.broadcastEvent("incident", incident, incident.orgId);
 
-        // Stream incident out to all subscribed enterprise SIEM webhooks (Datadog, Splunk, Slack)
+        // Stream incident out to subscribed enterprise SIEM webhooks (tenant-scoped)
         const siemEvent = {
           id: incident.id,
           timestamp: incident.timestamp,
@@ -848,6 +944,7 @@ export class ControlPlaneServer {
           severity: incident.severity as "critical" | "high" | "medium" | "low",
           source: incident.hostname,
           actor: incident.agentId,
+          orgId: incident.orgId,
           details: {
             command: incident.command,
             ruleName: incident.reason,
@@ -881,8 +978,14 @@ export class ControlPlaneServer {
           res.end(JSON.stringify({ error: urlCheck.reason || "Invalid webhook URL" }));
           return;
         }
+        if (auth.orgId && sub.orgId && sub.orgId !== auth.orgId) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Forbidden: organization scope mismatch" }));
+          return;
+        }
         this.webhookStreamer.addSubscription({
           ...sub,
+          orgId: auth.orgId || sub.orgId,
           events: sub.events || ["*"],
           format: sub.format || "json",
           active: sub.active !== false,
@@ -907,15 +1010,18 @@ export class ControlPlaneServer {
       return;
     }
 
-    // GET /api/v1/overview (admin or security_auditor)
+    // GET /api/v1/overview (admin or security_auditor, tenant-scoped)
     if (pathname === "/api/v1/overview" && method === "GET") {
       if (!this.requireRoles(auth, res, ["admin", "security_auditor"])) return;
-      const activeNodes = this.heartbeats.size;
-      const totalBlocked = Array.from(this.heartbeats.values()).reduce(
+      const scopedHeartbeats = Array.from(this.heartbeats.values()).filter(
+        (h) => !auth.orgId || (h as { orgId?: string }).orgId === auth.orgId,
+      );
+      const activeNodes = scopedHeartbeats.length;
+      const totalBlocked = scopedHeartbeats.reduce(
         (sum, h) => sum + (h.totalCommandsBlocked || 0),
         0,
       );
-      const totalRedacted = Array.from(this.heartbeats.values()).reduce(
+      const totalRedacted = scopedHeartbeats.reduce(
         (sum, h) => sum + (h.totalSecretsRedacted || 0),
         0,
       );

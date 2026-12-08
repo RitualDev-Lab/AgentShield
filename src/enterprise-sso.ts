@@ -21,6 +21,7 @@ function trimTrailingSlash(url: string): string {
 
 export interface WebhookSubscription {
   id: string;
+  orgId?: string;
   url: string;
   secret: string; // HMAC signing secret
   events: Array<"SECRET_LEAK_DETECTED" | "COMMAND_BLOCKED" | "VAULT_INJECTION" | "*">;
@@ -156,6 +157,9 @@ export class EnterpriseWebhookStreamer {
 
     for (const sub of activeSubs) {
       if (!sub.events.includes("*") && !sub.events.includes(event.eventType)) {
+        continue;
+      }
+      if (sub.orgId && event.orgId !== sub.orgId) {
         continue;
       }
 
@@ -821,7 +825,15 @@ export class EnterpriseSsoValidator {
     const orgAttrMatch = assertionXml.match(
       /<(?:[\w-]+:)?Attribute\b[^>]*Name=["'](?:orgId|tenantId|organization)["'][^>]*>[\s\S]*?<(?:[\w-]+:)?AttributeValue\b[^>]*>([^<]+)<\/(?:[\w-]+:)?AttributeValue>/i,
     );
-    const orgId = (options.orgId || orgAttrMatch?.[1]?.trim() || "").trim();
+    const assertionOrgId = (orgAttrMatch?.[1]?.trim() || "").trim();
+    const requestedOrgId = (options.orgId || "").trim();
+    if (requestedOrgId && requestedOrgId !== assertionOrgId) {
+      return {
+        valid: false,
+        error: "Requested orgId does not match signed SAML assertion organization",
+      };
+    }
+    const orgId = assertionOrgId;
     if (this.allowedOrgIds.size > 0 && !this.allowedOrgIds.has(orgId)) {
       return { valid: false, error: `Organization '${orgId}' is not authorized` };
     }
