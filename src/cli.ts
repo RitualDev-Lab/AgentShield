@@ -817,16 +817,20 @@ Direct verification link:
       if (!Number.isNaN(parsedPort)) port = parsedPort;
     }
 
+    const hostIdx = args.indexOf("--host");
+    const host =
+      (hostIdx !== -1 && args[hostIdx + 1]) || process.env.AGENTSHIELD_HOST || "127.0.0.1";
+
     const { ControlPlaneServer } = await import("./control-plane-server.js");
     const apiKeyIdx = args.indexOf("--api-key");
     const apiKey =
       (apiKeyIdx !== -1 && args[apiKeyIdx + 1]) ||
       process.env.AGENTSHIELD_CONTROL_PLANE_API_KEY ||
       process.env.AGENTSHIELD_API_KEY;
-    const serverInstance = new ControlPlaneServer({ port, apiKey });
+    const serverInstance = new ControlPlaneServer({ port, host, apiKey });
     const actualPort = await serverInstance.start();
 
-    console.log(`🚀 [AgentShield Control Plane Server] Active on port ${actualPort}`);
+    console.log(`🚀 [AgentShield Control Plane Server] Active on ${host}:${actualPort}`);
     console.log(`   Health Check:    http://localhost:${actualPort}/api/v1/health`);
     console.log(`   Fleet Overview:  http://localhost:${actualPort}/api/v1/overview`);
     console.log(`   Incidents Stream: http://localhost:${actualPort}/api/v1/incidents`);

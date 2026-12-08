@@ -1,6 +1,6 @@
 # Official RitualDev-Lab E2B / Daytona MicroVM Sandbox Template
 # Bundles AgentShield (>=0.2.2) + DBShield (>=0.2.1) in a non-root air-gapped workspace.
-FROM node:22-bookworm-slim
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 
 LABEL org.opencontainers.image.title="AgentShield + DBShield E2B/Daytona Sandbox" \
       org.opencontainers.image.description="Hardened non-root cloud sandbox microVM with AgentShield zero-leak redaction and DBShield SQL wire firewall" \
@@ -16,10 +16,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       jq \
     && rm -rf /var/lib/apt/lists/*
 
-# Install canonical RitualDev-Lab defense CLIs globally (pinned minimum versions)
+# Install canonical RitualDev-Lab defense CLIs globally (exact pinned versions)
 RUN npm install -g \
-      @ritualdev-lab/agentshield@>=0.2.2 \
-      @ritualdev-lab/dbshield@>=0.2.1 \
+      @ritualdev-lab/agentshield@0.2.3 \
+      @ritualdev-lab/dbshield@0.2.2 \
     && npm cache clean --force
 
 # Create unprivileged agent user (UID 10001)
