@@ -16,11 +16,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       jq \
     && rm -rf /var/lib/apt/lists/*
 
-# Install canonical RitualDev-Lab defense CLIs globally (exact pinned versions)
-RUN npm install -g \
-      @ritualdev-lab/agentshield@0.2.3 \
-      @ritualdev-lab/dbshield@0.2.2 \
-    && npm cache clean --force
+# Install canonical RitualDev-Lab defense CLIs from hash-verified package-lock.json
+COPY package.json package-lock.json /opt/ritual-tools/
+RUN cd /opt/ritual-tools \
+      && npm ci --omit=dev --ignore-scripts \
+      && ln -sf /opt/ritual-tools/node_modules/.bin/agentshield /usr/local/bin/agentshield \
+      && ln -sf /opt/ritual-tools/node_modules/.bin/ashield /usr/local/bin/ashield \
+      && ln -sf /opt/ritual-tools/node_modules/.bin/agentshield-mcp /usr/local/bin/agentshield-mcp \
+      && ln -sf /opt/ritual-tools/node_modules/.bin/dbshield /usr/local/bin/dbshield \
+      && ln -sf /opt/ritual-tools/node_modules/.bin/dbs /usr/local/bin/dbs \
+      && npm cache clean --force
 
 # Create unprivileged agent user (UID 10001)
 RUN groupadd -g 10001 agent && useradd -m -u 10001 -g 10001 -s /bin/bash agent

@@ -1,0 +1,10 @@
+{
+  "name": "ritual-e2b-daytona-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hash-locked defense CLIs for the AgentShield + DBShield E2B/Daytona sandbox image",
+  "dependencies": {
+    "@ritualdev-lab/agentshield": "0.2.3",
+    "@ritualdev-lab/dbshield": "0.2.2"
+  }
+}
