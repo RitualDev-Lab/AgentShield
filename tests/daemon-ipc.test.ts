@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
@@ -151,4 +152,90 @@ test("Phase 2: Headless Background Daemon (agentshieldd) Local IPC Suite", async
       }
     },
   );
+
+  await t.test(
+    "rejects in-flight ping/acquireLock/releaseLock requests on disconnect or daemon crash",
+    async () => {
+      const crashSock =
+        process.platform === "win32"
+          ? `\\\\.\\pipe\\agentshield-crash-${uniqueId}`
+          : path.join(os.tmpdir(), `agentshield-crash-${uniqueId}.sock`);
+      const sockets: net.Socket[] = [];
+      const blackhole = net.createServer((sock) => {
+        sockets.push(sock);
+      });
+      await new Promise<void>((resolve) => blackhole.listen(crashSock, resolve));
+
+      const client = new AgentShieldDaemonClient(crashSock, 5000);
+      const crashSock2 =
+        process.platform === "win32"
+          ? `\\\\.\\pipe\\agentshield-crash2-${uniqueId}`
+          : path.join(os.tmpdir(), `agentshield-crash2-${uniqueId}.sock`);
+      let serverSock2: net.Socket | null = null;
+      let onConn2: (() => void) | null = null;
+      const blackhole2 = net.createServer((sock) => {
+        serverSock2 = sock;
+        if (onConn2) {
+          const fn = onConn2;
+          onConn2 = null;
+          fn();
+        }
+      });
+      await new Promise<void>((resolve) => blackhole2.listen(crashSock2, resolve));
+      const client2 = new AgentShieldDaemonClient(crashSock2, 5000);
+      try {
+        await client.connect();
+        const pendingPing = client.ping();
+        const pendingAcquire = client.acquireLock("resource:crash-test");
+        const pendingRelease = client.releaseLock("resource:crash-test", "lock_1");
+
+        // Trigger abrupt disconnect while requests are still in flight
+        client.disconnect();
+
+        await assert.rejects(pendingPing, /disconnected/i);
+        await assert.rejects(pendingAcquire, /disconnected/i);
+        await assert.rejects(pendingRelease, /disconnected/i);
+
+        // Now test server/daemon dropping the socket mid-flight
+        const conn2Ready = new Promise<void>((resolve) => {
+          onConn2 = resolve;
+        });
+        await client2.connect();
+        await conn2Ready;
+        const inflightOnCrash = client2.ping();
+        (serverSock2 as net.Socket | null)?.destroy();
+        await assert.rejects(inflightOnCrash, /disconnected|ECONNRESET|EPIPE|closed/i);
+      } finally {
+        client.disconnect();
+        client2.disconnect();
+        for (const s of sockets) s.destroy();
+        (serverSock2 as net.Socket | null)?.destroy();
+        await new Promise<void>((resolve) => blackhole.close(() => resolve()));
+        await new Promise<void>((resolve) => blackhole2.close(() => resolve()));
+      }
+    },
+  );
+
+  await t.test("times out in-flight sendRequest calls when daemon stops responding", async () => {
+    const hangSock =
+      process.platform === "win32"
+        ? `\\\\.\\pipe\\agentshield-hang-${uniqueId}`
+        : path.join(os.tmpdir(), `agentshield-hang-${uniqueId}.sock`);
+    const sockets: net.Socket[] = [];
+    const blackhole = net.createServer((sock) => {
+      sockets.push(sock);
+    });
+    await new Promise<void>((resolve) => blackhole.listen(hangSock, resolve));
+
+    const client = new AgentShieldDaemonClient(hangSock, 80);
+    try {
+      await client.connect();
+      await assert.rejects(() => client.ping(), /timed out after 80ms/i);
+      await assert.rejects(() => client.acquireLock("res:hang"), /timed out after 80ms/i);
+    } finally {
+      client.disconnect();
+      for (const s of sockets) s.destroy();
+      await new Promise<void>((resolve) => blackhole.close(() => resolve()));
+    }
+  });
 });
