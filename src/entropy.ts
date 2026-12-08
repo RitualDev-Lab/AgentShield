@@ -76,8 +76,11 @@ export function isLikelyFalsePositive(token: string): boolean {
     return true;
   }
 
-  // Lockfile hashes / pure decimal numbers
-  if (/^\d+$/.test(trimmed)) {
+  // Lockfile hashes (SRI digests and pure decimal numbers)
+  if (
+    /^\d+$/.test(trimmed) ||
+    /^sha(?:256-[A-Za-z0-9+/]{43}=|384-[A-Za-z0-9+/]{64}|512-[A-Za-z0-9+/]{86}==)$/.test(trimmed)
+  ) {
     return true;
   }
 

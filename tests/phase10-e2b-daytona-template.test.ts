@@ -50,6 +50,10 @@ test("Phase 10: E2B / Daytona cloud sandbox template ships hardened Dockerfile, 
   assert.match(entrypoint, /set -euo pipefail/);
   assert.match(entrypoint, /agentshield doctor --json/);
   assert.match(entrypoint, /agentshield exec/);
+
+  const engine = new AgentShieldEngine();
+  const lockScan = engine.scanAndRedact(readFileSync(lockPath, "utf8"));
+  assert.equal(lockScan.hasSecrets, false);
 });
 
 test("Phase 10: step-by-step microVM tool & credential interception enforces zero-leak guarantees", () => {
