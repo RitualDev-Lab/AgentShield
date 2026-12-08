@@ -1,11 +1,21 @@
 # 🐍 AgentShield Python SDK
 
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+> **Zero-leak secret scanner, surrogate token redactor & OS sandbox SDK for Python AI agents (`LangChain`, `LangGraph`, `CrewAI`, `AutoGen`).**
 
-Official Python SDK for **[AgentShield](https://github.com/RitualDev-Lab/AgentShield)**: Zero-leak secret defense, in-memory surrogate token rehydration, and shell command sandboxing for Python AI agents.
+[![PyPI version](https://img.shields.io/pypi/v/agentshield-defense.svg?style=flat-square&color=3775A9)](https://pypi.org/project/agentshield-defense/)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg?style=flat-square)](https://www.python.org/downloads/)
+[![Typed](https://img.shields.io/badge/Typing-py.typed-blue?style=flat-square)](https://typing.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 
-Works seamlessly with **LangChain**, **LangGraph**, **LlamaIndex**, **CrewAI**, **AutoGen**, and raw LLM clients (OpenAI, Anthropic, Gemini).
+<p align="center">
+  <img src="https://raw.githubusercontent.com/RitualDev-Lab/AgentShield/main/assets/demo.gif" alt="AgentShield Secret Redaction & OS Sandbox Demo" width="820" />
+</p>
+
+## ⚡ Features
+
+- **Zero-Leak Secret Redaction & Rehydration**: Intercepts AWS, Stripe, GitHub, Slack, and private keys before prompts leave your host.
+- **Framework Middleware**: Drop-in wrappers for `LangChain`, `LangGraph`, `CrewAI`, `LlamaIndex`, `LiteLLM`, `OpenAI`, `Anthropic`, and `Gemini`.
+- **Dual Mode (`Pure Python` / `Sidecar Daemon`)**: Standard-library in-process scanning or JSON-RPC sidecar with OS sandboxing (`py.typed`).
 
 ---
 
@@ -123,6 +133,25 @@ with AgentShieldClient() as client:
     res = client.scan_and_redact("My key is sk-proj-placeholder-token")
     print(res["sanitizedText"])
 ```
+
+---
+
+## ⚙️ Configuration
+
+Enable strict air-gapped local enforcement or configure the Node sidecar daemon via environment variables:
+
+```bash
+export AGENTSHIELD_AIR_GAPPED=1
+export AGENTSHIELD_STRICT=true
+```
+
+## ⚖️ Comparison with Alternatives
+
+| Capability | `agentshield-defense` | Regex-Only Scrubbers | Prompt Guard Models |
+| :--- | :---: | :---: | :---: |
+| **Deterministic secret surrogate rehydration** | ✅ Round-trip reversible | ❌ Lossy masking | ❌ None |
+| **Command sandbox + `.env` file isolation** | ✅ Built-in sidecar | ❌ None | ❌ None |
+| **Offline latency (`0` external calls)** | ✅ `<0.1ms` in-process | ✅ Fast regex | ❌ `200ms+` inference |
 
 ---
 

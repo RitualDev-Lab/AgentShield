@@ -1,14 +1,37 @@
 {
   "name": "vscode-agentshield",
   "displayName": "AgentShield — AI Agent Secret Shield",
-  "description": "Zero-leak secret defense, status bar alert, and environment guard for Cursor, VS Code, and AI Coding Agents.",
+  "description": "Zero-leak secret defense & environment guard for Cursor, VS Code & AI coding agents.",
   "version": "0.1.0",
   "publisher": "RitualDev-Lab",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": ["Security", "Linters", "Other"],
-  "keywords": ["agent", "secret", "security", "cursor", "zero-leak", "redaction", "env-shield"],
+  "keywords": [
+    "agentshield",
+    "ai-agent-security",
+    "secret-scanning",
+    "zero-leak",
+    "redaction",
+    "env-shield",
+    "cursor",
+    "claude-code",
+    "windsurf",
+    "copilot",
+    "dlp",
+    "security",
+    "dotenv",
+    "llm-security"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RitualDev-Lab/AgentShield.git"
+  },
+  "homepage": "https://agentshield.ritualdev.in",
+  "bugs": {
+    "url": "https://github.com/RitualDev-Lab/AgentShield/issues"
+  },
   "main": "./dist/extension.js",
   "activationEvents": ["onStartupFinished"],
   "contributes": {
