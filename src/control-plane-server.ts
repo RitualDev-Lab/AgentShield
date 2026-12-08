@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 import type { AuditBadgeTier } from "./badge-generator.js";
 import type { FleetAgentTelemetryReport } from "./control-plane.js";
@@ -187,14 +187,20 @@ export class ControlPlaneServer {
     }
   }
 
-  private static readonly COMPARE_KEY = randomBytes(32);
   private static readonly AUTH_FAILURE_WINDOW_MS = 60_000;
   private static readonly AUTH_FAILURE_LIMIT = 30;
 
   private constantTimeEquals(a: string, b: string): boolean {
-    const digestA = createHmac("sha256", ControlPlaneServer.COMPARE_KEY).update(a).digest();
-    const digestB = createHmac("sha256", ControlPlaneServer.COMPARE_KEY).update(b).digest();
-    return timingSafeEqual(digestA, digestB);
+    const bufA = Buffer.from(a, "utf8");
+    const bufB = Buffer.from(b, "utf8");
+    const slotSize = Math.max(bufA.length, bufB.length, 64);
+    const paddedA = Buffer.alloc(slotSize + 4);
+    const paddedB = Buffer.alloc(slotSize + 4);
+    paddedA.writeUInt32BE(bufA.length, 0);
+    paddedB.writeUInt32BE(bufB.length, 0);
+    bufA.copy(paddedA, 4);
+    bufB.copy(paddedB, 4);
+    return timingSafeEqual(paddedA, paddedB);
   }
 
   private getClientIp(req: IncomingMessage): string {
