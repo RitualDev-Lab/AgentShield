@@ -5,17 +5,22 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentshield-defense"
 version = "0.2.2"
-description = "Zero-Leak Secret Defense & Shell Sandbox for Autonomous AI Agents in Python"
+description = "Zero-leak secret scanner, surrogate token redactor & sandbox for AI agents in Python (LangGraph, CrewAI)."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 authors = [
     { name = "RitualDev Lab", email = "security@ritualdev.in" }
 ]
-keywords = ["security", "ai-agents", "secret-scanning", "redaction", "langchain", "sandbox"]
+keywords = [
+    "security", "ai-agents", "ai-agent-security", "secret-scanning", "redaction",
+    "zero-leak", "langchain", "langgraph", "crewai", "llamaindex", "autogen",
+    "sandbox", "dlp", "mcp", "llm-security"
+]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
@@ -24,6 +29,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Security",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
 dependencies = []
@@ -51,8 +57,10 @@ all = [
 
 [project.urls]
 Homepage = "https://agentshield.ritualdev.in/"
+Documentation = "https://ritualdev.in/docs"
 Repository = "https://github.com/RitualDev-Lab/AgentShield"
 Issues = "https://github.com/RitualDev-Lab/AgentShield/issues"
+Changelog = "https://github.com/RitualDev-Lab/AgentShield/releases"
 
 [tool.setuptools.packages.find]
 include = ["agentshield*"]
