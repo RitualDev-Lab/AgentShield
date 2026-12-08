@@ -45,6 +45,9 @@ jobs:
       - name: Check Formatting & Lint
         run: pnpm run lint
 
+      - name: Verify Canonical Release Metadata
+        run: pnpm run verify:release
+
       - name: Build Bundles
         run: pnpm run build
 
