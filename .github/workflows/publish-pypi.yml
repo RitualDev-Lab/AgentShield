@@ -46,6 +46,9 @@ jobs:
           cd sdks/python
           python -m build
           python -m twine check dist/*
+          python -m venv /tmp/agentshield-py-verify
+          /tmp/agentshield-py-verify/bin/pip install --no-deps dist/*.whl
+          /tmp/agentshield-py-verify/bin/python -c "import agentshield; print('Verified clean-venv agentshield:', agentshield.__version__)"
 
       - name: Attest Python Distribution Provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
