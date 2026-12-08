@@ -256,6 +256,9 @@ async function main() {
     } else {
       printBanner();
       console.log(formatDoctorReport(report));
+      console.log(
+        "\n  ⭐ Finding AgentShield useful? Star us at https://github.com/RitualDev-Lab/AgentShield",
+      );
     }
     process.exit(report.overallStatus === "ACTION_REQUIRED" ? 1 : 0);
   }

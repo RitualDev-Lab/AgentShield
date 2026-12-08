@@ -1,3 +1,5 @@
+> ⭐ **Finding AgentShield useful?** Consider starring [`RitualDev-Lab/AgentShield`](https://github.com/RitualDev-Lab/AgentShield) so more teams can discover local-first AI agent security!
+
 ## 📝 Summary of Changes
 
 <!-- Provide a concise description of what this PR does and why it is needed. -->

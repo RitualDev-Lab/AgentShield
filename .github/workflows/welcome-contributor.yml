@@ -36,6 +36,7 @@ jobs:
               '2. 🔍 **Code & Security Review**: A maintainer from @RitualDev-Lab will review your changes shortly.',
               '3. 🌟 **Contributor Recognition**: Once merged, you\'ll be featured on our contributors list!',
               '',
+              '> ⭐ **Quick favor:** If AgentShield helped protect your AI workflows, please consider starring [RitualDev-Lab/AgentShield](https://github.com/RitualDev-Lab/AgentShield) so other builders can discover it!',
               '> 💡 **Tip**: Make sure secrets/mock API keys in tests are synthetic/redacted and tests pass locally (\`pnpm test\`).'
             ].join('\n');
 
@@ -63,6 +64,7 @@ jobs:
               '',
               'Our security team will review and triage this report shortly. If this is a suspected vulnerability or security finding, remember you can also disclose responsibly via our [Security Policy](https://github.com/RitualDev-Lab/AgentShield/security/policy).',
               '',
+              '> ⭐ Finding AgentShield useful? Please consider starring [RitualDev-Lab/AgentShield](https://github.com/RitualDev-Lab/AgentShield)!',
               '> 🤝 Want to contribute a fix or pattern? Let us know and we\'d be happy to guide you through opening a PR!'
             ].join('\n');
 
