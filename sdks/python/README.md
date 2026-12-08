@@ -1,6 +1,6 @@
 # 🐍 AgentShield Python SDK
 
-> **Zero-leak secret scanner, surrogate token redactor & OS sandbox SDK for Python AI agents (`LangChain`, `LangGraph`, `CrewAI`, `AutoGen`).**
+> **Pattern & entropy secret scanner, surrogate token redactor & command sandbox SDK for Python AI agents (`LangChain`, `LangGraph`, `CrewAI`, `AutoGen`).**
 
 [![PyPI version](https://img.shields.io/pypi/v/agentshield-defense.svg?style=flat-square&color=3775A9)](https://pypi.org/project/agentshield-defense/)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg?style=flat-square)](https://www.python.org/downloads/)
@@ -13,7 +13,7 @@
 
 ## ⚡ Features
 
-- **Zero-Leak Secret Redaction & Rehydration**: Intercepts AWS, Stripe, GitHub, Slack, and private keys before prompts leave your host.
+- **Surrogate Secret Redaction & Local Rehydration**: Intercepts recognized AWS, Stripe, GitHub, Slack, and private key patterns plus high-entropy strings before prompts leave your host.
 - **Framework Middleware**: Drop-in wrappers for `LangChain`, `LangGraph`, `CrewAI`, `LlamaIndex`, `LiteLLM`, `OpenAI`, `Anthropic`, and `Gemini`.
 - **Dual Mode (`Pure Python` / `Sidecar Daemon`)**: Standard-library in-process scanning or JSON-RPC sidecar with OS sandboxing (`py.typed`).
 
@@ -25,7 +25,9 @@
 pip install agentshield-defense
 ```
 
-> Canonical standalone Python SDK repository: [`RitualDev-Lab/agentshield-python`](https://github.com/RitualDev-Lab/agentshield-python).
+- **Supported Python Versions**: Python `>= 3.9` (`py.typed` PEP 561 typed package).
+- **Canonical Source, Security & Changelog**: [`RitualDev-Lab/AgentShield` (`sdks/python/`)](https://github.com/RitualDev-Lab/AgentShield/tree/main/sdks/python) · [Security Policy](https://github.com/RitualDev-Lab/AgentShield/blob/main/SECURITY.md) · [Threat Model](https://github.com/RitualDev-Lab/AgentShield/blob/main/THREAT_MODEL.md) · [Changelog](https://github.com/RitualDev-Lab/AgentShield/blob/main/CHANGELOG.md)
+- **Sidecar OS Isolation Note**: Standalone in-process mode inspects prompts and command strings in Python (`Linux`, `macOS`, `Windows`); OS-level kernel confinement (`bwrap`/Landlock on Linux, `sandbox-exec` on macOS) requires running the Node.js `agentshield` sidecar CLI (`Node.js >= 20.0.0`).
 
 AgentShield operates in two high-performance modes:
 1. **Pure Python In-Process Engine**: Zero external dependencies, pure standard library.
@@ -151,9 +153,16 @@ export AGENTSHIELD_STRICT=true
 | :--- | :---: | :---: | :---: |
 | **Deterministic secret surrogate rehydration** | ✅ Round-trip reversible | ❌ Lossy masking | ❌ None |
 | **Command sandbox + `.env` file isolation** | ✅ Built-in sidecar | ❌ None | ❌ None |
-| **Offline latency (`0` external calls)** | ✅ `<0.1ms` in-process | ✅ Fast regex | ❌ `200ms+` inference |
+| **Local latency (no external inference calls)** | ✅ In-process stdlib (`python -B -m unittest`) | ✅ Fast regex | ❌ `200ms+` inference |
 
 ---
+
+## 🛡️ Threat Model & Boundaries
+
+- **Inspected Inputs**: Prompt strings, message lists, and shell commands passed to `AgentShieldEngine` / `AgentCommandSandbox` / provider interceptors.
+- **Local vs. Egress**: In-process redaction and command checks run locally on the host with zero built-in outbound telemetry; `AgentShieldClient` talks only over local stdio/IPC to the Node sidecar unless your application forwards sanitized prompts to LLM APIs.
+- **Retention**: Surrogate mappings live only in the process memory map (`clear()` clears them).
+- **Out of Scope**: Out-of-band network sockets or binaries spawned outside `AgentCommandSandbox` / OS sandbox wrappers, compromised host kernels, and organizational SOC 2/HIPAA certification. See [`SECURITY.md`](https://github.com/RitualDev-Lab/AgentShield/blob/main/SECURITY.md) and [`THREAT_MODEL.md`](https://github.com/RitualDev-Lab/AgentShield/blob/main/THREAT_MODEL.md).
 
 ## 🛡️ License
 

@@ -3,7 +3,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/RitualDev-Lab/AgentShield/sdks/go.svg)](https://pkg.go.dev/github.com/RitualDev-Lab/AgentShield/sdks/go)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Official Go SDK for **[AgentShield](https://github.com/RitualDev-Lab/AgentShield)**: Zero-leak secret defense, in-memory surrogate token rehydration, and command sandboxing for Go AI applications and agent proxies.
+Official Go SDK for **[AgentShield](https://github.com/RitualDev-Lab/AgentShield)**: Pattern & entropy secret redaction, in-memory surrogate token rehydration, and command sandboxing for Go AI applications and agent proxies. See [`SECURITY.md`](https://github.com/RitualDev-Lab/AgentShield/blob/main/SECURITY.md) and [`THREAT_MODEL.md`](https://github.com/RitualDev-Lab/AgentShield/blob/main/THREAT_MODEL.md) for threat boundaries.
 
 ---
 

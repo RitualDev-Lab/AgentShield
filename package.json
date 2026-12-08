@@ -2,7 +2,7 @@
   "name": "@ritualdev-lab/agentshield",
   "version": "0.2.4",
   "mcpName": "io.github.RitualDev-Lab/agentshield",
-  "description": "Enterprise-grade Zero-Leak Secret Defense & Sandbox for Autonomous AI Coding Agents",
+  "description": "Real-time secret redaction, surrogate rehydration & OS command sandbox for autonomous AI coding agents",
   "type": "module",
   "bin": {
     "agentshield": "dist/cli.js",
@@ -21,6 +21,9 @@
     "bin",
     "README.md",
     "LICENSE",
+    "SECURITY.md",
+    "THREAT_MODEL.md",
+    "CHANGELOG.md",
     "SKILL.md",
     "action.yml",
     "assets/logo.png",
@@ -65,7 +68,7 @@
     "landlock",
     "seatbelt-macos",
     "secret-detection",
-    "zero-leak"
+    "secret-redaction"
   ],
   "author": "RitualDev Lab (https://github.com/RitualDev-Lab)",
   "license": "Apache-2.0",
