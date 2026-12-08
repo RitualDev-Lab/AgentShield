@@ -29,6 +29,15 @@ $ node print-config.js | npx @ritualdev-lab/agentshield stream
 
 > Recorded directly from `npx @ritualdev-lab/agentshield demo` (see [`assets/demo.tape`](assets/demo.tape)): Cursor `.env` exfiltration blocked, Stripe `sk_live_` secret redacted live, and SOC 2 / HIPAA / PCI-DSS / GDPR / EU AI Act control evidence verified.
 
+### Hard Benchmarks: Before vs After
+
+| Adversarial / Runtime Scenario | Unprotected Coding Agent | With `AgentShield` | Security Impact |
+| :--- | :---: | :---: | :---: |
+| **`cat .env` / `cat .e""nv` / `/proc/self/environ`** | Leaks raw secrets to prompt | **Blocked (`[AgentShield] BLOCKED`)** | **0 plaintext credentials exposed** |
+| **Split secrets across 1-byte stdio/TCP chunks** | Evades naive line regexes | **Boundary-safe streaming redactor (`0` deps)** | **Redacted mid-stream in sub-ms** |
+| **OS execution boundary & egress** | Full host shell & IMDS access | **Seatbelt / `bwrap` / AppContainer + IMDS block** | **Tamper-evident HMAC ledger** |
+
+
 ---
 
 ### 🏢 Need Team Rollout or SOC 2 Audit Compliance Setup? ($299–$999/team)
