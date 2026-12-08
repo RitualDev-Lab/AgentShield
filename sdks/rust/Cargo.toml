@@ -2,7 +2,7 @@
 name = "agentshield-defense"
 version = "0.2.2"
 edition = "2021"
-description = "Zero-Leak Secret Defense & Shell Command Sandbox for Autonomous AI Agents in Rust"
+description = "Secret Redaction, Surrogate Token Rehydration & Shell Command Sandbox Client for AI Agents in Rust"
 readme = "README.md"
 license = "MIT"
 authors = ["RitualDev Lab <security@ritualdev.in>"]

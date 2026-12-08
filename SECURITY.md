@@ -15,12 +15,12 @@ We actively provide security updates, regression patches, and zero-day mitigatio
 
 ---
 
-## ⏱️ Guaranteed 24-Hour Response SLA
+## ⏱️ Target Response Timeline
 
-We commit to the following response timeline for all reported vulnerabilities:
-- **Initial Triage & Acknowledgment**: **< 24 Hours** (guaranteed).
-- **Vulnerability Reproduction & Severity Assessment**: **< 48 Hours**.
-- **Security Advisory Drafting & Patch Release**: **< 72 Hours** for Critical/High CVEs.
+We target the following response timeline for reported vulnerabilities (best-effort on the open-source repository; contractual SLAs require a separate enterprise agreement):
+- **Initial Triage & Acknowledgment**: Target `< 24 Hours`.
+- **Vulnerability Reproduction & Severity Assessment**: Target `< 48 Hours`.
+- **Security Advisory Drafting & Patch Release**: Target `< 72 Hours` for Critical/High CVEs.
 
 ---
 
@@ -56,8 +56,20 @@ Researchers reporting verified vulnerabilities under Safe Harbor are credited on
 
 ---
 
-## 📜 Compliance & Audit Attestations
+## 🛡️ Threat Model & Boundaries
 
-For SOC 2 Type II, ISO 27001, and India DPDP Act 2023 compliance verification:
+See [`THREAT_MODEL.md`](./THREAT_MODEL.md) for the architecture diagram, threat personas, and formal invariants. Key boundaries:
+
+- **What Inputs Are Inspected**: Pre-flight shell commands and tool invocations (`AgentCommandSandbox`), file/diff/prompt payloads (`scanAndRedact`), and child stdout/stderr/MCP byte streams (`RedactingStream` with a 64 KB fail-closed PEM buffer).
+- **What Stays Local vs. Leaves the Machine**: Pattern matching, entropy analysis, command canonicalization, surrogate token rehydration, and OS sandbox wrappers run locally with no default vendor telemetry. Network egress occurs only when you explicitly configure external OTLP/SIEM/S3-WORM/control-plane/KMS endpoints or proxy an upstream LLM API.
+- **What Is Retained**: Volatile in-memory surrogate mapping table (`clear()` purges keys; `rehydrate()` resolves locally) and optional tamper-evident local HMAC transparency ledger entries (secrets masked before logging).
+- **Out-of-Scope Threats**: Compromised host OS kernels, arbitrary compiled binaries invoking raw `socket()` syscalls when OS container/sandbox isolation is disabled (`--require-isolation` enforces fail-closed behavior), physical memory/DMA extraction, and organizational/administrative compliance audits.
+
+---
+
+## 📜 Technical Control Mapping & Disclosure Links
+
+`agentshield compliance` evaluates technical secret-handling controls only (`NO_FINDINGS_IN_ASSESSED_CONTROLS` vs. `NOT_ASSESSED` governance/physical controls) and does not constitute third-party SOC 2 Type II, ISO 27001, HIPAA, or DPDP certification:
+- **Threat Model**: [`THREAT_MODEL.md`](./THREAT_MODEL.md)
 - **Trust Portal**: [https://ritualdev.in/trust](https://ritualdev.in/trust)
 - **Interactive Playground**: [https://ritualdev.in/playground](https://ritualdev.in/playground)

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentshield-defense"
 version = "0.2.4"
-description = "Zero-leak secret scanner, surrogate token redactor & sandbox for AI agents in Python (LangGraph, CrewAI)."
+description = "Secret scanner, surrogate token redactor & command sandbox SDK for AI agents in Python (LangGraph, CrewAI)."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
@@ -14,7 +14,7 @@ authors = [
 ]
 keywords = [
     "security", "ai-agents", "ai-agent-security", "secret-scanning", "redaction",
-    "zero-leak", "langchain", "langgraph", "crewai", "llamaindex", "autogen",
+    "secret-masking", "langchain", "langgraph", "crewai", "llamaindex", "autogen",
     "sandbox", "dlp", "mcp", "llm-security"
 ]
 classifiers = [

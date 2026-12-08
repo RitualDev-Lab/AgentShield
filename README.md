@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](LICENSE)
 [![Node](https://img.shields.io/badge/Node-%3E%3D20-emerald.svg?style=flat-square)](https://nodejs.org)
 
-Zero runtime dependencies. 100% local & air-gapped by default. `<20 µs` P99 redaction across 10,000-call benchmarks (`149k+ ops/sec`).
+Zero runtime dependencies. Local-first with no built-in outbound telemetry by default. Sub-20 µs P99 redaction measured in the local 10,000-call harness (`npm run benchmark`); see [`THREAT_MODEL.md`](THREAT_MODEL.md) for exact isolation bounds.
 
 ### Try it in 10 seconds (no install, no account)
 
@@ -27,24 +27,24 @@ $ node print-config.js | npx @ritualdev-lab/agentshield stream
   <img src="assets/demo.gif" alt="AgentShield Live Terminal & Cursor Demo" width="820" />
 </p>
 
-> Recorded directly from `npx @ritualdev-lab/agentshield demo` (see [`assets/demo.tape`](assets/demo.tape)): Cursor `.env` exfiltration blocked, Stripe `sk_live_` secret redacted live, and SOC 2 / HIPAA / PCI-DSS / GDPR / EU AI Act control evidence verified.
+> Recorded directly from `npx @ritualdev-lab/agentshield demo` (see [`assets/demo.tape`](assets/demo.tape)): simulated Cursor `.env` exfiltration blocked, Stripe `sk_live_` secret redacted live, and technical secret-control assessment printed (`agentshield compliance`). Run `npm run benchmark` locally to measure redaction throughput on your machine.
 
 ### Hard Benchmarks: Before vs After
 
 | Adversarial / Runtime Scenario | Unprotected Coding Agent | With `AgentShield` | Security Impact |
 | :--- | :---: | :---: | :---: |
-| **`cat .env` / `cat .e""nv` / `/proc/self/environ`** | Leaks raw secrets to prompt | **Blocked (`[AgentShield] BLOCKED`)** | **0 plaintext credentials exposed** |
-| **Split secrets across 1-byte stdio/TCP chunks** | Evades naive line regexes | **Boundary-safe streaming redactor (`0` deps)** | **Redacted mid-stream in sub-ms** |
-| **OS execution boundary & egress** | Full host shell & IMDS access | **Seatbelt / `bwrap` / AppContainer + IMDS block** | **Tamper-evident HMAC ledger** |
+| **`cat .env` / `cat .e""nv` / `/proc/self/environ`** | Leaks raw secrets to prompt | **Blocked (`[AgentShield] BLOCKED`)** | **Blocked before child process spawn** |
+| **Split secrets across 1-byte stdio/TCP chunks** | Evades naive line regexes | **Boundary-safe streaming redactor (`0` deps)** | **64 KB PEM window + UTF-8 state machine** |
+| **OS execution boundary & egress** | Full host shell & IMDS access | **Seatbelt / `bwrap` / AppContainer profiles + IMDS rules** | **Append-only HMAC ledger (`--require-isolation` fails closed)** |
 
 
 ---
 
-### 🏢 Need Team Rollout or SOC 2 Audit Compliance Setup? ($299–$999/team)
+### 🏢 Need Team Rollout or Technical Secret-Control Setup? ($299–$999/team)
 
-Solo developers use AgentShield CLI free under Apache-2.0. If your engineering team runs **Cursor, Claude Code, Copilot, or MCP servers in production** and needs auditor-ready compliance guarantees:
+Solo developers use AgentShield CLI free under Apache-2.0. If your engineering team runs **Cursor, Claude Code, Copilot, or MCP servers in production** and wants help configuring organization-wide technical controls:
 
-- **Turnkey Team Rollout & SOC 2 / AI Agent Security Audit Setup ($299–$999 one-time + optional $19/seat/mo Team or $49/seat/mo Enterprise license):** Org-wide Cursor/Claude hooks, GitHub PR Zero-Leak Gate, Datadog/Splunk SIEM streaming, and custom **SOC 2 / HIPAA / PCI-DSS v4.0 / GDPR / EU AI Act PDF attestation bundles**.
+- **Turnkey Team Rollout ($299–$999 one-time + optional $19/seat/mo Team or $49/seat/mo Enterprise license):** Org-wide Cursor/Claude hooks, GitHub PR Secret Gate, Datadog/Splunk SIEM streaming, and technical control evidence mapped to **SOC 2 / HIPAA / PCI-DSS v4.0 / GDPR / EU AI Act** (supporting engineering controls; not an accredited audit certification).
 - 👉 [**Book Team Rollout / SOC 2 Audit Setup (`security@ritualdev.in`)**](mailto:security@ritualdev.in?subject=AgentShield%20Team%20Rollout%20%26%20SOC%202%20Audit%20Setup) &nbsp;·&nbsp; [**View Team & Enterprise Plans**](https://agentshield.ritualdev.in/#pricing) &nbsp;·&nbsp; [**Team Plan Checkout ($19/seat)**](https://checkout.dodopayments.com/buy/pdt_0NpjONLXnMYR9e2SUlYJt)
 
 ---
@@ -70,7 +70,7 @@ npx @ritualdev-lab/agentshield bounty-verify "your-payload-here"
 
 If you find a bypass, open an issue with your repro—every confirmed bypass gets a regression test and credit in the repo. Check [`THREAT_MODEL.md`](THREAT_MODEL.md) for exact scope and honest OS isolation limits.
 
-[Quick Start](#-instant-30-second-setup) · [Full Guide](GUIDE.md) · [Threat Model](THREAT_MODEL.md) · [Examples (Claude Code, LangGraph, E2B/Daytona)](examples/) · [GitHub Action](#-3-cicd-security-gate--github-action)
+[Quick Start](#-instant-30-second-setup) · [Full Guide](GUIDE.md) · [Threat Model](THREAT_MODEL.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [Examples (Claude Code, LangGraph, E2B/Daytona)](examples/) · [GitHub Action](#-3-cicd-security-gate--github-action)
 
 ---
 
@@ -119,12 +119,12 @@ npx @ritualdev-lab/agentshield exec "cat .env"
 # Protected credentials from entering agent LLM context window!
 ```
 
-#### OS Isolation Guarantees & Defense-in-Depth Boundary
+#### OS Isolation Mechanics & Defense-in-Depth Boundary
 > [!IMPORTANT]
 > **Defense-in-Depth vs OS Security Boundary**:
 > Userland command inspection (AST parsing and regex heuristics) is **defense-in-depth** designed to prevent accidental exfiltration and common script bypasses. It is **not** an OS kernel security boundary. Arbitrary compiled binaries or direct kernel syscalls require true OS-level containerization.
 
-| Platform | Primary Isolation Mechanism | Security Boundary Level | Guarantees & Limitations |
+| Platform | Primary Isolation Mechanism | Security Boundary Level | Scope & Limitations |
 | :--- | :--- | :---: | :--- |
 | **macOS** | `macos_sandbox_exec` | **Kernel-Enforced** | System call mediation via Apple Seatbelt; restricts file read/write and networking outside workspace. |
 | **Linux** | `linux_landlock` / `bwrap` | **Defense-in-Depth** *(unless containerized)* | Generates Landlock LSM & bubblewrap profiles. Without a container runtime, Node child processes inherit caller privileges. |
@@ -261,7 +261,7 @@ npx @ritualdev-lab/agentshield init-cursor
 Generates `.cursor/rules.json` with sensitive path boundaries (`.env*`, `*.pem`, `id_rsa*`) and pre-execution command sandboxing.
 
 ### Antigravity & Copilot
-Plug [`SKILL.md`](SKILL.md) into workspace agent instructions to enforce zero-leak guarantees natively.
+Plug [`SKILL.md`](SKILL.md) into workspace agent instructions to enforce pre-egress secret redaction rules natively.
 
 ---
 
@@ -407,7 +407,7 @@ Wrap any MCP server command with `npx @ritualdev-lab/agentshield mcp-proxy -- <s
 GitLeaks and TruffleHog scan commits and files on disk after a write has already occurred. AgentShield sits inline at runtime across streaming stdio, shell commands, and MCP tool calls (`28,000+ ops/sec`), stopping credential exfiltration before secrets leave the local workstation.
 
 ### Does AgentShield require cloud API keys or telemetry?
-No. AgentShield runs 100% locally and air-gapped by default with zero runtime dependencies and zero outbound network calls.
+No. AgentShield defaults to local execution (`stdio`/in-process) with zero external telemetry and no outbound network calls in the default configuration.
 
 ---
 
@@ -464,7 +464,7 @@ AgentShield is initiated and maintained by the team at [RitualDev Lab](https://g
 
 ## 💖 Sponsor & Support via Dodo Payments
 
-AgentShield is 100% open-source and Apache-2.0 licensed. Your sponsorship directly funds multi-platform OS sandbox testing rigs (Linux Landlock, macOS Seatbelt, Windows AppContainer), automated security regression suites, and cloud runner hours.
+AgentShield is open-source under the Apache-2.0 License. Your sponsorship directly funds multi-platform OS sandbox testing rigs (Linux Landlock, macOS Seatbelt, Windows AppContainer), automated security regression suites, and cloud runner hours.
 
 <div align="center">
 
@@ -517,9 +517,24 @@ AgentShield is 100% open-source and Apache-2.0 licensed. Your sponsorship direct
 
 ---
 
+## 🛡️ Threat Boundaries, Platform Scope & Registry Parity
+
+- **What Is Inspected & Retained**: AgentShield inspects pre-flight shell commands, stdio byte streams, and payloads passed to `scanAndRedact()`/`rehydrate()` locally in memory. Surrogate token maps remain volatile in memory until `clear()`. Audit ledger entries mask recognized secrets before writing locally or to optional user-configured OTLP/SIEM/S3-WORM/KMS endpoints.
+- **Out-of-Scope**: Compromised host OS kernels, arbitrary compiled binaries executing raw network syscalls without kernel/container confinement (pass `--require-isolation` or run inside Docker/Firecracker to fail closed), and organizational compliance certification. See [`THREAT_MODEL.md`](THREAT_MODEL.md) and [`SECURITY.md`](SECURITY.md).
+- **Install Modes & Supported Runtimes**:
+  - One-shot CLI / MCP (`Node.js >= 20.0.0`): `npx @ritualdev-lab/agentshield <command>`
+  - Global CLI (`agentshield` / `ashield` / `agentshield-mcp`): `npm install -g @ritualdev-lab/agentshield`
+  - Node.js / TS Library (`Apache-2.0`): `npm install @ritualdev-lab/agentshield`
+  - Python SDK (`MIT`, Python `>= 3.9`, `sdks/python/`): `pip install agentshield-defense`
+- **OS Isolation Differences**: macOS uses `sandbox-exec` profiles, Linux uses `bwrap`/Landlock namespaces, and Windows enforces pre-flight command policies plus AppContainer profile helpers (`agentshield doctor` reports active OS backend capabilities).
+
+---
+
 ## 🛡️ Community & Governance
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Contributing Guidelines](CONTRIBUTING.md)
 - [Security Policy](SECURITY.md)
+- [Threat Model & Boundaries](THREAT_MODEL.md)
+- [Changelog](CHANGELOG.md)
 - [Accessibility Statement](ACCESSIBILITY.md)
 - [License](LICENSE)
