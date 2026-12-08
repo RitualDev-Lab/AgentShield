@@ -658,14 +658,20 @@ export class AgentShieldDaemon {
 export class AgentShieldDaemonClient {
   private socket: net.Socket | null = null;
   private socketPath: string;
+  private requestTimeoutMs: number;
   private pendingRequests: Map<
     string,
-    { resolve: (val: Record<string, unknown>) => void; reject: (err: unknown) => void }
+    {
+      resolve: (val: Record<string, unknown>) => void;
+      reject: (err: unknown) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
   > = new Map();
   private incomingBuffer = "";
 
-  constructor(socketPath?: string) {
+  constructor(socketPath?: string, requestTimeoutMs = 5000) {
     this.socketPath = socketPath || getDefaultSocketPath();
+    this.requestTimeoutMs = requestTimeoutMs;
   }
 
   public async connect(timeoutMs = 3000): Promise<void> {
@@ -673,36 +679,58 @@ export class AgentShieldDaemonClient {
 
     return new Promise((resolve, reject) => {
       const socket = net.createConnection(this.socketPath);
-      let connected = false;
+      let settled = false;
 
       const timer = setTimeout(() => {
-        if (!connected) {
+        if (!settled) {
+          settled = true;
           socket.destroy();
           reject(new Error(`Timed out connecting to agentshieldd socket: ${this.socketPath}`));
         }
       }, timeoutMs);
 
-      socket.on("connect", () => {
-        connected = true;
+      const onInitialError = (err: Error) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        }
+      };
+
+      socket.once("error", onInitialError);
+
+      socket.once("connect", () => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
+        socket.removeListener("error", onInitialError);
         this.socket = socket;
         this.initSocketListeners(socket);
         resolve();
       });
-
-      socket.on("error", (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
     });
   }
 
-  public disconnect(): void {
-    if (this.socket) {
-      this.socket.destroy();
-      this.socket = null;
-    }
+  public disconnect(reason?: unknown): void {
+    const err =
+      reason instanceof Error
+        ? reason
+        : new Error(typeof reason === "string" ? reason : "AgentShieldDaemonClient disconnected");
+
+    const pending = Array.from(this.pendingRequests.values());
     this.pendingRequests.clear();
+    this.incomingBuffer = "";
+
+    const socket = this.socket;
+    this.socket = null;
+    if (socket) {
+      socket.destroy();
+    }
+
+    for (const req of pending) {
+      clearTimeout(req.timer);
+      req.reject(err);
+    }
   }
 
   public async ping(): Promise<Record<string, unknown>> {
@@ -761,17 +789,43 @@ export class AgentShieldDaemonClient {
     return this.sendRequest({ action: "GET_METRICS" });
   }
 
-  private sendRequest(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private sendRequest(
+    payload: Record<string, unknown>,
+    timeoutMs = this.requestTimeoutMs,
+  ): Promise<Record<string, unknown>> {
     if (!this.socket || !this.socket.writable) {
       return Promise.reject(new Error("AgentShieldDaemonClient is not connected"));
     }
 
     const requestId = crypto.randomUUID().slice(0, 8);
     const msg = { ...payload, id: requestId };
+    const effectiveTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 5000;
 
     return new Promise((resolve, reject) => {
-      this.pendingRequests.set(requestId, { resolve, reject });
-      this.socket?.write(`${JSON.stringify(msg)}\n`);
+      const timer = setTimeout(() => {
+        if (this.pendingRequests.delete(requestId)) {
+          reject(
+            new Error(
+              `AgentShieldDaemonClient request '${String(payload.action ?? "UNKNOWN")}' timed out after ${effectiveTimeoutMs}ms`,
+            ),
+          );
+        }
+      }, effectiveTimeoutMs);
+
+      this.pendingRequests.set(requestId, { resolve, reject, timer });
+      try {
+        this.socket?.write(`${JSON.stringify(msg)}\n`, (err) => {
+          if (err && this.pendingRequests.delete(requestId)) {
+            clearTimeout(timer);
+            reject(err);
+          }
+        });
+      } catch (err) {
+        if (this.pendingRequests.delete(requestId)) {
+          clearTimeout(timer);
+          reject(err);
+        }
+      }
     });
   }
 
@@ -791,6 +845,7 @@ export class AgentShieldDaemonClient {
               const req = this.pendingRequests.get(parsed.id);
               if (req) {
                 this.pendingRequests.delete(parsed.id);
+                clearTimeout(req.timer);
                 req.resolve(parsed);
               }
             }
@@ -800,6 +855,14 @@ export class AgentShieldDaemonClient {
         }
         newlineIdx = this.incomingBuffer.indexOf("\n");
       }
+    });
+
+    socket.on("end", () => {
+      this.disconnect();
+    });
+
+    socket.on("error", (err) => {
+      this.disconnect(err);
     });
 
     socket.on("close", () => {
