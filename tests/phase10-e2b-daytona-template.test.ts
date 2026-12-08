@@ -18,9 +18,17 @@ test("Phase 10: E2B / Daytona cloud sandbox template ships hardened Dockerfile, 
   assert.ok(existsSync(entrypointPath), "entrypoint.sh must exist");
   assert.ok(existsSync(readmePath), "README.md must exist");
 
+  const pkgPath = resolve(TEMPLATE_DIR, "package.json");
+  const lockPath = resolve(TEMPLATE_DIR, "package-lock.json");
+  assert.ok(existsSync(pkgPath), "examples/e2b-daytona-template/package.json must exist");
+  assert.ok(existsSync(lockPath), "examples/e2b-daytona-template/package-lock.json must exist");
+
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+  assert.match(pkg.dependencies["@ritualdev-lab/agentshield"], /^0\.2\.[2-9]/);
+  assert.match(pkg.dependencies["@ritualdev-lab/dbshield"], /^0\.2\.[1-9]/);
+
   const dockerfile = readFileSync(dockerfilePath, "utf8");
-  assert.match(dockerfile, /@ritualdev-lab\/agentshield@(?:0\.2\.[2-9]|>=0\.2\.2)/);
-  assert.match(dockerfile, /@ritualdev-lab\/dbshield@(?:0\.2\.[1-9]|>=0\.2\.1)/);
+  assert.match(dockerfile, /npm ci --omit=dev --ignore-scripts/);
   assert.match(dockerfile, /USER 10001:10001/);
   assert.match(dockerfile, /RITUAL_AIR_GAPPED=1/);
   assert.match(dockerfile, /DBSHIELD_SAFETY_TIER=STRICT/);
@@ -42,6 +50,10 @@ test("Phase 10: E2B / Daytona cloud sandbox template ships hardened Dockerfile, 
   assert.match(entrypoint, /set -euo pipefail/);
   assert.match(entrypoint, /agentshield doctor --json/);
   assert.match(entrypoint, /agentshield exec/);
+
+  const engine = new AgentShieldEngine();
+  const lockScan = engine.scanAndRedact(readFileSync(lockPath, "utf8"));
+  assert.equal(lockScan.hasSecrets, false);
 });
 
 test("Phase 10: step-by-step microVM tool & credential interception enforces zero-leak guarantees", () => {
