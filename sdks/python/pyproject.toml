@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentshield-defense"
 version = "0.2.4"
-description = "Secret scanner, surrogate token redactor & command sandbox SDK for AI agents in Python (LangGraph, CrewAI)."
+description = "Secret scanner, surrogate redactor & command sandbox SDK for Python AI agents (LangGraph, CrewAI)."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
@@ -13,7 +13,7 @@ authors = [
     { name = "RitualDev Lab", email = "security@ritualdev.in" }
 ]
 keywords = [
-    "security", "ai-agents", "ai-agent-security", "secret-scanning", "redaction",
+    "ai-agents", "ai-agent-security", "secret-scanning", "secret-redaction",
     "secret-masking", "langchain", "langgraph", "crewai", "llamaindex", "autogen",
     "sandbox", "dlp", "mcp", "llm-security"
 ]
@@ -57,7 +57,7 @@ all = [
 ]
 
 [project.urls]
-Homepage = "https://agentshield.ritualdev.in/"
+Homepage = "https://ritualdev.in/agentshield/"
 Documentation = "https://ritualdev.in/docs"
 Repository = "https://github.com/RitualDev-Lab/AgentShield"
 Issues = "https://github.com/RitualDev-Lab/AgentShield/issues"
