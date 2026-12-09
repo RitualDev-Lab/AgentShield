@@ -22,7 +22,10 @@
 ## 📦 Installation
 
 ```bash
+# Project library install:
 pip install agentshield-defense
+# Or zero-install CLI/sidecar scan via uvx/npx:
+npx -y @ritualdev-lab/agentshield scan .
 ```
 
 - **Supported Python Versions**: Python `>= 3.9` (`py.typed` PEP 561 typed package).
