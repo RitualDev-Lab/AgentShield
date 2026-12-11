@@ -1,4 +1,4 @@
-import assert from "node:assert";
+﻿import assert from "node:assert";
 import { describe, it } from "node:test";
 import {
   AgentIdentityRegistry,
@@ -41,9 +41,9 @@ describe("Phase 2.6 Agent Identity System", () => {
     assert.strictEqual(registry.issueChallenge(a.agentId), null);
 
     registry.activate(a.agentId, "admin");
-    const challenge = registry.issueChallenge(a.agentId)!;
+    const challenge = registry.issueChallenge(a.agentId);
     assert.ok(challenge);
-    const sig = registry.signChallenge(a.agentId, challenge.nonce)!;
+    const sig = registry.signChallenge(a.agentId, challenge?.nonce as string) as string;
     assert.strictEqual(registry.verifyChallenge(a.agentId, challenge.nonce, sig), true);
     // Single-use: replaying the same nonce/signature fails.
     assert.strictEqual(registry.verifyChallenge(a.agentId, challenge.nonce, sig), false);
@@ -52,8 +52,9 @@ describe("Phase 2.6 Agent Identity System", () => {
   it("revocation and suspension fail closed; rotation invalidates old keys", () => {
     const registry = new AgentIdentityRegistry();
     const agent = activeAgent(registry, "bot");
-    const ch = registry.issueChallenge(agent.agentId)!;
-    const sig = registry.signChallenge(agent.agentId, ch.nonce)!;
+    const ch = registry.issueChallenge(agent.agentId);
+    assert.ok(ch);
+    const sig = registry.signChallenge(agent.agentId, ch?.nonce as string) as string;
     registry.revoke(agent.agentId, "admin", "compromised");
     assert.strictEqual(registry.verifyChallenge(agent.agentId, ch.nonce, sig), false);
     assert.strictEqual(registry.issueChallenge(agent.agentId), null);
@@ -88,18 +89,18 @@ describe("Phase 2.7 Just-in-Time Credentials", () => {
 
     const issued = await store.issue({ agentId: agent.agentId, scopes: ["read", "admin"], now: 1000, ttlMs: 60_000 });
     assert.ok(issued);
-    assert.deepStrictEqual(issued!.credential.scopes, ["read"]); // intersected with policy (admin dropped)
-    assert.strictEqual(issued!.credential.expiresAt, 61_000);
+    assert.deepStrictEqual((issued as NonNullable<typeof issued>).credential.scopes, ["read"]); // intersected with policy (admin dropped)
+    assert.strictEqual((issued as NonNullable<typeof issued>).credential.expiresAt, 61_000);
 
-    assert.ok(await store.redeem(issued!.credential.credentialId, "read", 2000));
-    assert.strictEqual(await store.redeem(issued!.credential.credentialId, "admin", 2000), null);
-    assert.strictEqual(await store.redeem(issued!.credential.credentialId, "read", 200_000), null); // expired
-    assert.strictEqual(store.get(issued!.credential.credentialId, 200_000)?.status, "expired");
+    assert.ok(await store.redeem((issued as NonNullable<typeof issued>).credential.credentialId, "read", 2000));
+    assert.strictEqual(await store.redeem((issued as NonNullable<typeof issued>).credential.credentialId, "admin", 2000), null);
+    assert.strictEqual(await store.redeem((issued as NonNullable<typeof issued>).credential.credentialId, "read", 200_000), null); // expired
+    assert.strictEqual(store.get((issued as NonNullable<typeof issued>).credential.credentialId, 200_000)?.status, "expired");
 
     const second = await store.issue({ agentId: agent.agentId, scopes: ["read"], now: 3000 });
     assert.ok(second);
-    await store.revoke(second!.credential.credentialId, "test", 4000);
-    assert.strictEqual(await store.redeem(second!.credential.credentialId, "read", 5000), null);
+    await store.revoke((second as NonNullable<typeof second>).credential.credentialId, "test", 4000);
+    assert.strictEqual(await store.redeem((second as NonNullable<typeof second>).credential.credentialId, "read", 5000), null);
   });
 
   it("unknown/inactive agents cannot be issued credentials; rotation revokes predecessor", async () => {
@@ -109,12 +110,12 @@ describe("Phase 2.7 Just-in-Time Credentials", () => {
     assert.strictEqual(await store.issue({ agentId: "nope", scopes: ["read"] }), null);
 
     const issued = await store.issue({ agentId: agent.agentId, scopes: ["read"], now: 1000, ttlMs: 60_000 });
-    const rotated = await store.rotate(issued!.credential.credentialId, 2000);
+    const rotated = await store.rotate((issued as NonNullable<typeof issued>).credential.credentialId, 2000);
     assert.ok(rotated);
-    assert.strictEqual(rotated!.credential.rotatedFrom, issued!.credential.credentialId);
-    assert.strictEqual(store.get(issued!.credential.credentialId, 3000)?.status, "rotated");
-    assert.strictEqual(await store.redeem(issued!.credential.credentialId, "read", 3000), null);
-    assert.ok(await store.redeem(rotated!.credential.credentialId, "read", 3000));
+    assert.strictEqual((rotated as NonNullable<typeof rotated>).credential.rotatedFrom, (issued as NonNullable<typeof issued>).credential.credentialId);
+    assert.strictEqual(store.get((issued as NonNullable<typeof issued>).credential.credentialId, 3000)?.status, "rotated");
+    assert.strictEqual(await store.redeem((issued as NonNullable<typeof issued>).credential.credentialId, "read", 3000), null);
+    assert.ok(await store.redeem((rotated as NonNullable<typeof rotated>).credential.credentialId, "read", 3000));
   });
 
   it("maxUses exhausts; broker-backed secret manager seam works; audit trail recorded", async () => {
@@ -125,10 +126,10 @@ describe("Phase 2.7 Just-in-Time Credentials", () => {
 
     const issued = await store.issue({ agentId: agent.agentId, scopes: ["read"], now: 1000, maxUses: 2 });
     assert.ok(issued);
-    assert.ok(await store.redeem(issued!.credential.credentialId, "read", 2000));
-    assert.ok(await store.redeem(issued!.credential.credentialId, "read", 2000));
-    assert.strictEqual(await store.redeem(issued!.credential.credentialId, "read", 2000), null);
-    assert.strictEqual(store.get(issued!.credential.credentialId, 2000)?.status, "exhausted");
+    assert.ok(await store.redeem((issued as NonNullable<typeof issued>).credential.credentialId, "read", 2000));
+    assert.ok(await store.redeem((issued as NonNullable<typeof issued>).credential.credentialId, "read", 2000));
+    assert.strictEqual(await store.redeem((issued as NonNullable<typeof issued>).credential.credentialId, "read", 2000), null);
+    assert.strictEqual(store.get((issued as NonNullable<typeof issued>).credential.credentialId, 2000)?.status, "exhausted");
 
     const trail = store.auditTrail(agent.agentId);
     assert.strictEqual(trail.some((a) => a.event === "issued"), true);
@@ -137,7 +138,7 @@ describe("Phase 2.7 Just-in-Time Credentials", () => {
     // Revoking the identity blocks redemption even for a live credential.
     const second = await store.issue({ agentId: agent.agentId, scopes: ["read"], now: 1000 });
     registry.suspend(agent.agentId, "admin");
-    assert.strictEqual(await store.redeem(second!.credential.credentialId, "read", 2000), null);
+    assert.strictEqual(await store.redeem((second as NonNullable<typeof second>).credential.credentialId, "read", 2000), null);
     assert.strictEqual(await store.revokeAllForAgent(agent.agentId, "test", 3000), 1);
   });
 });
@@ -158,7 +159,7 @@ describe("Phase 2.8 Multi-Agent Security", () => {
   it("agent-to-agent auth: signed messages pass; unsigned/stranger/leaky fail closed", () => {
     const { multi, orch, sub, stranger } = setup();
 
-    const signed = multi.signMessage(orch.agentId, sub.agentId, "do the task")!;
+    const signed = multi.signMessage(orch.agentId, sub.agentId, "do the task") as NonNullable<ReturnType<typeof multi.signMessage>>;
     assert.strictEqual(
       multi.authenticateMessage({ fromAgentId: orch.agentId, toAgentId: sub.agentId, body: "please fetch the file" }, signed),
       true,
@@ -172,14 +173,14 @@ describe("Phase 2.8 Multi-Agent Security", () => {
     );
 
     // No policy for stranger -> denied even with a valid signature.
-    const strangerSigned = multi.signMessage(stranger.agentId, orch.agentId, "hello")!;
+    const strangerSigned = multi.signMessage(stranger.agentId, orch.agentId, "hello") as NonNullable<ReturnType<typeof multi.signMessage>>;
     assert.strictEqual(
       multi.authenticateMessage({ fromAgentId: stranger.agentId, toAgentId: orch.agentId, body: "hello" }, strangerSigned),
       false,
     );
 
     // Secret-bearing payload to a peer is leakage-blocked.
-    const leaky = multi.signMessage(orch.agentId, sub.agentId, "here is the key")!;
+    const leaky = multi.signMessage(orch.agentId, sub.agentId, "here is the key") as NonNullable<ReturnType<typeof multi.signMessage>>;
     assert.strictEqual(
       multi.authenticateMessage(
         { fromAgentId: orch.agentId, toAgentId: sub.agentId, body: "the key is AKIAIOSFODNN7EXAMPLE" },
@@ -198,7 +199,7 @@ describe("Phase 2.8 Multi-Agent Security", () => {
     // but granting admin (not in orch policy) must fail.
     assert.strictEqual(multi.delegate(orch.agentId, sub.agentId, { scopes: ["admin"], ttlMs: 60_000, now: 1000 }), null);
 
-    const grant = multi.delegate(orch.agentId, sub.agentId, { scopes: ["read", "write"], ttlMs: 60_000, now: 1000 })!;
+    const grant = multi.delegate(orch.agentId, sub.agentId, { scopes: ["read", "write"], ttlMs: 60_000, now: 1000 }) as NonNullable<ReturnType<typeof multi.delegate>>;
     assert.ok(grant);
     assert.strictEqual(multi.hasDelegation(orch.agentId, sub.agentId, "read", 2000), true);
     assert.strictEqual(multi.hasDelegation(orch.agentId, sub.agentId, "deploy", 2000), false);
@@ -209,7 +210,7 @@ describe("Phase 2.8 Multi-Agent Security", () => {
       ttlMs: 999_999_999,
       now: 2000,
       parentGrantId: grant.grantId,
-    })!;
+    }) as NonNullable<ReturnType<typeof multi.delegate>>;
     assert.ok(child);
     assert.strictEqual(child.expiresAt <= grant.expiresAt, true);
     assert.strictEqual(child.rootGrantId, grant.grantId);
@@ -257,20 +258,20 @@ describe("Phase 2.9 Agent Session Management", () => {
     const { agent, sessions } = await setup();
     const session = sessions.createSession({ agentId: agent.agentId, projectId: "proj-a", scopes: ["read", "admin"], now: 1000 });
     assert.ok(session);
-    assert.deepStrictEqual(session!.scopes, ["read"]); // admin dropped by policy intersection
+    assert.deepStrictEqual((session as NonNullable<typeof session>).scopes, ["read"]); // admin dropped by policy intersection
 
-    assert.strictEqual(sessions.validate(session!.sessionId, 2000).valid, true);
+    assert.strictEqual(sessions.validate((session as NonNullable<typeof session>).sessionId, 2000).valid, true);
     assert.strictEqual(
-      sessions.authorizeInSession(session!.sessionId, { kind: "filesystem", target: "src/index.ts", fsAction: "write", requiredScope: "read" }, 3000).allowed,
+      sessions.authorizeInSession((session as NonNullable<typeof session>).sessionId, { kind: "filesystem", target: "src/index.ts", fsAction: "write", requiredScope: "read" }, 3000).allowed,
       true,
     );
     // Scope escalation attempt denied + flagged.
-    const esc = sessions.authorizeInSession(session!.sessionId, { kind: "command", target: "git status", requiredScope: "admin" }, 4000);
+    const esc = sessions.authorizeInSession((session as NonNullable<typeof session>).sessionId, { kind: "command", target: "git status", requiredScope: "admin" }, 4000);
     assert.strictEqual(esc.allowed, false);
-    assert.strictEqual(sessions.get(session!.sessionId, 4000)?.suspicious, true);
+    assert.strictEqual(sessions.get((session as NonNullable<typeof session>).sessionId, 4000)?.suspicious, true);
 
-    assert.strictEqual(await sessions.terminate(session!.sessionId, "done", 5000), true);
-    assert.strictEqual(sessions.validate(session!.sessionId, 6000).valid, false);
+    assert.strictEqual(await sessions.terminate((session as NonNullable<typeof session>).sessionId, "done", 5000), true);
+    assert.strictEqual(sessions.validate((session as NonNullable<typeof session>).sessionId, 6000).valid, false);
   });
 
   it("concurrency cap is fail-closed; expiry and idle timeout kill sessions", async () => {
@@ -280,16 +281,16 @@ describe("Phase 2.9 Agent Session Management", () => {
     assert.ok(s1 && s2);
     assert.strictEqual(sessions.createSession({ agentId: agent.agentId, now: 1000 }), null); // cap=2
 
-    assert.strictEqual(sessions.get(s1!.sessionId, 50_000)?.status, "expired");
+    assert.strictEqual(sessions.get((s1 as NonNullable<typeof s1>).sessionId, 50_000)?.status, "expired");
 
     const s3 = sessions.createSession({ agentId: agent.agentId, now: 1000, ttlMs: 3_600_000, idleTimeoutMs: 1000 });
     assert.ok(s3);
-    assert.strictEqual(sessions.get(s3!.sessionId, 5000)?.status, "expired"); // idle timeout
+    assert.strictEqual(sessions.get((s3 as NonNullable<typeof s3>).sessionId, 5000)?.status, "expired"); // idle timeout
   });
 
   it("burst activity flags suspicious; terminateAllForAgent cascades", async () => {
     const { agent, sessions, registry } = await setup();
-    const s = sessions.createSession({ agentId: agent.agentId, now: 1000 })!;
+    const s = sessions.createSession({ agentId: agent.agentId, now: 1000 }) as NonNullable<ReturnType<typeof sessions.createSession>>;
     for (let i = 0; i < 6; i++) sessions.recordActivity(s.sessionId, "tick", 2000 + i);
     assert.strictEqual(sessions.suspiciousSessions(3000).some((x) => x.sessionId === s.sessionId), true);
 
@@ -302,9 +303,9 @@ describe("Phase 2.9 Agent Session Management", () => {
   it("session termination revokes attached JIT credential", async () => {
     const { agent, sessions, store } = await setup();
     const issued = await store.issue({ agentId: agent.agentId, scopes: ["read"], now: 1000 });
-    const s = sessions.createSession({ agentId: agent.agentId, now: 1000 })!;
-    sessions.attachCredential(s.sessionId, issued!.credential.credentialId);
+    const s = sessions.createSession({ agentId: agent.agentId, now: 1000 }) as NonNullable<ReturnType<typeof sessions.createSession>>;
+    sessions.attachCredential(s.sessionId, (issued as NonNullable<typeof issued>).credential.credentialId);
     await sessions.terminate(s.sessionId, "end", 2000);
-    assert.strictEqual(await store.redeem(issued!.credential.credentialId, "read", 3000), null);
+    assert.strictEqual(await store.redeem((issued as NonNullable<typeof issued>).credential.credentialId, "read", 3000), null);
   });
 });
