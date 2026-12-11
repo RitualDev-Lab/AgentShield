@@ -58,3 +58,7 @@ export * from "./approvals.js";
 export * from "./injection-guard.js";
 export * from "./sandbox-verify.js";
 export * from "./security-regression.js";
+export * from "./agent-identity.js";
+export * from "./jit-credentials.js";
+export * from "./multi-agent.js";
+export * from "./agent-sessions.js";
