@@ -62,3 +62,7 @@ export * from "./agent-identity.js";
 export * from "./jit-credentials.js";
 export * from "./multi-agent.js";
 export * from "./agent-sessions.js";
+export * from "./audit-system.js";
+export * from "./threat-detection.js";
+export * from "./risk-engine.js";
+export * from "./incident-response.js";
