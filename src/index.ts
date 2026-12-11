@@ -79,4 +79,8 @@ export * from "./integrations.js";
 export * from "./public-api.js";
 export * from "./dx.js";
 export * from "./cicd.js";
+export * from "./behavioral-intelligence.js";
+export * from "./context-engine.js";
+export * from "./dlp.js";
+export * from "./threat-intel.js";
 
