@@ -53,3 +53,8 @@ export * from "./windows-wfp.js";
 export * from "./zygote-pool.js";
 export * from "./policy-manifest.js";
 export * from "./mcp-server.js";
+export * from "./permissions.js";
+export * from "./approvals.js";
+export * from "./injection-guard.js";
+export * from "./sandbox-verify.js";
+export * from "./security-regression.js";
