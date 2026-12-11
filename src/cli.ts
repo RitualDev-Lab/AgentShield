@@ -1660,6 +1660,99 @@ Direct verification link:
     const { runAgentShieldDemo } = await import("./demo.js");
     runAgentShieldDemo();
     process.exit(0);
+  } else if (command === "init") {
+    // Phase 6 DX: interactive-style onboarding (non-interactive flags).
+    const { planOnboarding, CONFIG_TEMPLATES } = await import("./dx.js");
+    const templateIdx = args.indexOf("--template");
+    const templateId = templateIdx !== -1 && args[templateIdx + 1] ? args[templateIdx + 1] : undefined;
+    if (templateId && !CONFIG_TEMPLATES[templateId]) {
+      console.error(`❌ Unknown template '${templateId}'. Available: ${Object.keys(CONFIG_TEMPLATES).join(", ")}`);
+      process.exit(1);
+    }
+    const dryRun = args.includes("--dry-run");
+    const debug = args.includes("--debug");
+    const plan = planOnboarding(process.cwd(), { mode: dryRun ? "dry-run" : debug ? "debug" : "normal", templateId });
+    printBanner();
+    console.log(`🔍 [AgentShield init] template=${plan.recommendedTemplate} mode=${plan.mode}`);
+    for (const step of plan.steps) {
+      console.log(`  • ${step.name}: ${step.detail}${step.writes.length > 0 ? ` -> writes ${step.writes.join(", ")}` : ""}`);
+    }
+    if (!dryRun) {
+      writeFileSync(join(process.cwd(), ".agentshield.json"), JSON.stringify(plan.generatedConfig, null, 2), "utf8");
+      console.log("✅ Wrote .agentshield.json");
+    } else {
+      console.log("🧪 Dry-run: no files written. Config would be:");
+      console.log(JSON.stringify(plan.generatedConfig, null, 2));
+    }
+    process.exit(0);
+  } else if (command === "diagnostics" || command === "doctor2") {
+    const { runDiagnostics } = await import("./dx.js");
+    const report = runDiagnostics(process.cwd());
+    printBanner();
+    console.log(`🩺 [AgentShield diagnostics] overall: ${report.overall}`);
+    for (const c of report.checks) console.log(`  ${c.status === "pass" ? "✔" : c.status === "warn" ? "⚠" : "✖"} ${c.name}: ${c.detail}`);
+    process.exit(report.overall === "failing" ? 1 : 0);
+  } else if (command === "integrations") {
+    const { IntegrationRegistry } = await import("./integrations.js");
+    const sub = args[2];
+    const registry = new IntegrationRegistry(process.cwd());
+    printBanner();
+    if (sub === "list" || !sub) {
+      for (const d of registry.detectAll()) {
+        console.log(`  ${d.status === "detected" ? "✔" : "○"} ${d.agentId}: ${d.status}${d.evidence.length > 0 ? ` (${d.evidence.join(", ")})` : ""} configs: ${d.configPaths.join(", ")}`);
+      }
+    } else if (sub === "health") {
+      const reports = registry.healthReport();
+      if (reports.length === 0) console.log("  No integrations detected.");
+      for (const h of reports) console.log(`  ${h.health === "healthy" ? "✔" : "✖"} ${h.agentId}: ${h.health}${h.issues.length > 0 ? ` — ${h.issues.join("; ")}` : ""}`);
+    } else if (sub === "scan") {
+      for (const r of registry.securityReport()) {
+        console.log(`  ${r.agentId}: risk ${r.riskScore}/100, ${r.findings.length} finding(s)`);
+        for (const f of r.findings) console.log(`    [${f.severity}] ${f.message}`);
+        for (const n of r.adapterNotes) console.log(`    note: ${n}`);
+      }
+    } else {
+      console.error("Usage: agentshield integrations [list|health|scan]");
+      process.exit(1);
+    }
+    process.exit(0);
+  } else if (command === "migrate") {
+    const { migrateConfig } = await import("./dx.js");
+    const configPath = join(process.cwd(), ".agentshield.json");
+    if (!existsSync(configPath)) {
+      console.error("❌ No .agentshield.json found. Run 'agentshield init' first.");
+      process.exit(1);
+    }
+    const current = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    const result = migrateConfig(current);
+    if (result.fromVersion >= 2) {
+      console.log("✅ Config already at v2 — nothing to migrate.");
+    } else {
+      for (const note of result.notes) console.log(`  • ${note}`);
+      if (result.droppedKeys.length > 0) console.log(`  ⚠ Review dropped keys before applying: ${result.droppedKeys.join(", ")}`);
+      if (!args.includes("--dry-run")) {
+        writeFileSync(configPath, JSON.stringify(result.migrated, null, 2), "utf8");
+        console.log("✅ Migrated .agentshield.json to v2.");
+      } else {
+        console.log("🧪 Dry-run: would write:");
+        console.log(JSON.stringify(result.migrated, null, 2));
+      }
+    }
+    process.exit(0);
+  } else if (command === "ci" && args.includes("run")) {
+    const { CicdPipeline, buildAuditReport } = await import("./cicd.js");
+    const sevIdx = args.indexOf("--fail-on");
+    const failOn = (sevIdx !== -1 && args[sevIdx + 1] ? args[sevIdx + 1] : "high") as "critical" | "high" | "medium";
+    const orgIdx = args.indexOf("--org");
+    const pipeline = new CicdPipeline({ workspaceRoot: process.cwd() });
+    const result = pipeline.run({ failOnSeverity: failOn, orgId: orgIdx !== -1 ? args[orgIdx + 1] : undefined });
+    const report = buildAuditReport(result);
+    console.log(report.markdown);
+    const reportIdx = args.indexOf("--report");
+    if (reportIdx !== -1 && args[reportIdx + 1]) {
+      writeFileSync(args[reportIdx + 1]!, report.markdown, "utf8");
+    }
+    process.exit(result.passed ? 0 : 1);
   } else {
     console.error(`❌ Unknown command '${command}'. Run 'agentshield --help' for usage.`);
     process.exit(1);

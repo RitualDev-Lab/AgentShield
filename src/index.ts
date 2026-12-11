@@ -75,4 +75,8 @@ export * from "./policy-management.js";
 export * from "./enterprise-approvals.js";
 export * from "./enterprise-auth.js";
 export * from "./enterprise-dashboard.js";
+export * from "./integrations.js";
+export * from "./public-api.js";
+export * from "./dx.js";
+export * from "./cicd.js";
 
