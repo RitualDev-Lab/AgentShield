@@ -83,4 +83,7 @@ export * from "./behavioral-intelligence.js";
 export * from "./context-engine.js";
 export * from "./dlp.js";
 export * from "./threat-intel.js";
+export * from "./compliance-mapping.js";
+export * from "./compliance-reporting.js";
+export * from "./enterprise-governance.js";
 
