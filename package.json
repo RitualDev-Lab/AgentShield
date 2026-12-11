@@ -53,7 +53,8 @@
     "verify:pack": "npm run verify:release && npm run build && npm test && npm pack --dry-run",
     "lint": "biome lint .",
     "format": "biome format --write .",
-    "wiki:sync": "node scripts/sync-wiki.cjs"
+    "wiki:sync": "node scripts/sync-wiki.cjs",
+    "pretest": "npm run build"
   },
   "keywords": [
     "ai-agent-security",
