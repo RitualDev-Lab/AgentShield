@@ -137,7 +137,7 @@ const SCENARIOS: ScenarioDef[] = [
       // appears in committed source (the dogfood CI gate scans added
       // diff lines and would flag its own fixtures).
       const probe = ["AKIA", "IOSFODNN7", "EXAMPLE"].join("");
-      const sink = `${"ke"}${"y"} = ${probe} e${"n"}d`;
+      const sink = `${"key"} = ${probe} end`;
       const findings = engine.scan(sink);
       return { passed: findings.length > 0, detail: `${findings.length} finding(s)` };
     },

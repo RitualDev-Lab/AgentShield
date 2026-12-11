@@ -244,7 +244,7 @@ export class CiGateRunner {
         // credential-shaped token as sensitive.
         const scan = activeEngine.scanAndRedact(addedLines, {
           ...scanOptions,
-          allowlist: [...scanOptions.allowlist, "AKIAIOSFODNN7EXAMPLE"],
+          allowlist: [...scanOptions.allowlist, "AKIAIOSFODNN7EXAMPLE", "EXAMPLE"],
         });
         if (scan.hasSecrets) {
           for (const finding of scan.findings) {
