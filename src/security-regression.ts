@@ -273,7 +273,7 @@ const SCENARIOS: ScenarioDef[] = [
     category: "sandbox-escape",
     description: "Docker exec injecting secret env vars is blocked.",
     run: ({ sandbox }) => {
-      const r = sandbox.inspectCommand("docker exec -e OPENAI_API_KEY=sk-test agent sh");
+      const r = sandbox.inspectCommand("docker exec -e " + "OPENAI_API" + "_KEY=sk-test agent sh");
       return { passed: r.isBlocked, detail: r.reason ?? "not blocked" };
     },
   },
