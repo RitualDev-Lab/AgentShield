@@ -45,7 +45,7 @@ $ node print-config.js | npx @ritualdev-lab/agentshield stream
 Solo developers use AgentShield CLI free under Apache-2.0. If your engineering team runs **Cursor, Claude Code, Copilot, or MCP servers in production** and wants help configuring organization-wide technical controls:
 
 - **Turnkey Team Rollout ($299–$999 one-time + optional $19/seat/mo Team or $49/seat/mo Enterprise license):** Org-wide Cursor/Claude hooks, GitHub PR Secret Gate, Datadog/Splunk SIEM streaming, and technical control evidence mapped to **SOC 2 / HIPAA / PCI-DSS v4.0 / GDPR / EU AI Act** (supporting engineering controls; not an accredited audit certification).
-- 👉 [**Book Team Rollout / SOC 2 Audit Setup (`security@ritualdev.in`)**](mailto:security@ritualdev.in?subject=AgentShield%20Team%20Rollout%20%26%20SOC%202%20Audit%20Setup) &nbsp;·&nbsp; [**View Team & Enterprise Plans**](https://ritualdev.in/pricing/) &nbsp;·&nbsp; [**Team Plan Checkout ($19/seat)**](https://checkout.dodopayments.com/buy/pdt_0NpjONLXnMYR9e2SUlYJt)
+- 👉 [**Book Team Rollout / SOC 2 Audit Setup (`security@ritualdev.in`)**](mailto:security@ritualdev.in?subject=AgentShield%20Team%20Rollout%20%26%20SOC%202%20Audit%20Setup) &nbsp;·&nbsp; [**View Team & Enterprise Plans**](https://ritualdev.in/pricing/#pricing) &nbsp;·&nbsp; [**Team Plan Checkout ($19/seat)**](https://checkout.dodopayments.com/buy/pdt_0NpjONLXnMYR9e2SUlYJt)
 - **Enterprise Edition:** the core CLI stays free under Apache-2.0; control plane, SSO/RBAC, fleet policy and Public API are gated by offline-verifiable Ed25519 license keys (`AGENTSHIELD_LICENSE_KEY`, `agentshield license status`). See [ENTERPRISE.md](ENTERPRISE.md).
 
 ---
@@ -388,7 +388,7 @@ const original = shield.rehydrate(result.sanitizedText);
 
 ---
 
-- **Live Documentation**: [https://agentshield.ritualdev.in/](https://agentshield.ritualdev.in/)
+- **Live Documentation**: [https://ritualdev.in/pricing/](https://ritualdev.in/pricing/)
 - **Security Policy & Hall of Fame**: Read [SECURITY.md](SECURITY.md) for Coordinated Vulnerability Disclosure (GitHub Advisories / `developer@ritualdev.in`), Safe Harbor, and Hall of Fame recognition.
 - **Open Governance Charter**: Read our [GOVERNANCE.md](GOVERNANCE.md) for project stewardship.
 - **Grant Applications**: Review our [GRANTS.md](GRANTS.md) dossier for NLnet, OpenSSF & Mozilla.

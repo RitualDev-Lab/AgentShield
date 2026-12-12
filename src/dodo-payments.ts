@@ -137,7 +137,7 @@ export class DodoPaymentsService {
       SPONSORED_PRODUCTS[options.tierId] || SPONSORED_PRODUCTS["sponsor-verified-badge"];
     const returnUrl =
       options.returnUrl ||
-      `https://agentshield.ritualdev.in/verify/success?tool=${encodeURIComponent(options.toolName || "tool")}`;
+      `https://ritualdev.in/verify/success?tool=${encodeURIComponent(options.toolName || "tool")}`;
 
     const payload = {
       product_cart: [

@@ -1,4 +1,4 @@
-﻿# 📖 AgentShield Complete Run & Integration Guide
+# 📖 AgentShield Complete Run & Integration Guide
 
 > **Enterprise-Grade Zero-Leak Secret Defense & Shell Sandbox for Autonomous AI Coding Agents**  
 > *Official documentation for local developers, DevOps engineers, and autonomous AI agents.*
@@ -417,7 +417,7 @@ console.log(check.reason);  // "Blocked attempt to read raw .env file"
 
 ## 🔗 Official Links & Resources
 
-- 🌐 **Interactive Documentation & Playground**: [https://agentshield.ritualdev.in/](https://agentshield.ritualdev.in/)
+- 🌐 **Interactive Documentation & Playground**: [https://ritualdev.in/pricing/](https://ritualdev.in/pricing/)
 - 📚 **DevShelf Verified Developer Tools Hub**: [https://devshelf.ritualdev.in/](https://devshelf.ritualdev.in/)
 - 🐙 **GitHub Repository**: [https://github.com/RitualDev-Lab/AgentShield](https://github.com/RitualDev-Lab/AgentShield)
 - 💬 **GitHub Discussions**: [https://github.com/RitualDev-Lab/AgentShield/discussions](https://github.com/RitualDev-Lab/AgentShield/discussions)
