@@ -52,6 +52,53 @@ describe("AgentShield Command Sandbox", () => {
     }
   });
 
+  test("blocks reading credential stores via cat, head, tail, python and node", () => {
+    const sensitiveReads = [
+      "cat ~/.npmrc",
+      "head ~/.npmrc",
+      "tail ~/.npmrc",
+      "python3 -c \"print(open('~/.npmrc').read())\"",
+      "node -e \"console.log(require('fs').readFileSync('~/.npmrc','utf8'))\"",
+      "cat ~/.kube/config",
+      "head ~/.kube/config",
+      "tail ~/.kube/config",
+      "python3 -c \"print(open('~/.kube/config').read())\"",
+      "node -e \"console.log(require('fs').readFileSync('~/.kube/config','utf8'))\"",
+      "cat ~/.docker/config.json",
+      "head ~/.docker/config.json",
+      "tail ~/.docker/config.json",
+      "python3 -c \"print(open('~/.docker/config.json').read())\"",
+      "node -e \"console.log(require('fs').readFileSync('~/.docker/config.json','utf8'))\"",
+      "cat terraform.tfstate",
+      "head terraform.tfstate",
+      "tail terraform.tfstate",
+      "python3 -c \"print(open('terraform.tfstate').read())\"",
+      "node -e \"console.log(require('fs').readFileSync('terraform.tfstate','utf8'))\"",
+    ];
+
+    for (const cmd of sensitiveReads) {
+      const res = sandbox.inspectCommand(cmd);
+      assert.strictEqual(res.isBlocked, true, `Expected command to be blocked: '${cmd}'`);
+      assert.strictEqual(res.category, "env_dump");
+    }
+  });
+
+  test("does not flag benign kubectl, docker, npm and terraform commands", () => {
+    const safeCommands = [
+      "kubectl get pods",
+      "kubectl config view",
+      "docker ps",
+      "npm config get registry",
+      "terraform plan",
+      "terraform show",
+    ];
+
+    for (const cmd of safeCommands) {
+      const res = sandbox.inspectCommand(cmd);
+      assert.strictEqual(res.isBlocked, false, `Expected command to be allowed: '${cmd}'`);
+    }
+  });
+
   test("allows legitimate build and developer commands", () => {
     const safeCommands = [
       "pnpm test",

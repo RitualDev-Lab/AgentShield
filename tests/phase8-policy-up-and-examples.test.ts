@@ -99,3 +99,51 @@ test("Phase 8: consolidated examples (langgraph-starter & claude-code-starter) e
   assert.ok(scan.findings.length >= 1, "Expected AgentShieldEngine to intercept synthetic PAT");
   assert.equal(scan.sanitizedText.includes("ghp_"), false, "Synthetic PAT must be fully redacted");
 });
+
+test("Phase 8: Aider and OpenHands starter examples validate ritual.policy.yaml via 'agentshield up --dry-run'", () => {
+  const repoRoot = resolve(".");
+  const builtCli = resolve(repoRoot, "dist/cli.js");
+  const tsxCli = resolve(repoRoot, "node_modules/tsx/dist/cli.mjs");
+  const srcCli = resolve(repoRoot, "src/cli.ts");
+
+  const starters = [
+    { name: "aider-starter", toolConfig: ".aider.conf.yml", toolGuard: /agentshield exec/ },
+    { name: "openhands-starter", toolConfig: "config.toml", toolGuard: /RITUAL_AIR_GAPPED/ },
+  ];
+
+  for (const starter of starters) {
+    const dir = resolve(repoRoot, "examples", starter.name);
+    const readmePath = resolve(dir, "README.md");
+    const policyPath = resolve(dir, "ritual.policy.yaml");
+    const toolConfigPath = resolve(dir, starter.toolConfig);
+
+    assert.ok(existsSync(readmePath), `examples/${starter.name}/README.md must exist`);
+    assert.ok(existsSync(policyPath), `examples/${starter.name}/ritual.policy.yaml must exist`);
+    assert.ok(
+      existsSync(toolConfigPath),
+      `examples/${starter.name}/${starter.toolConfig} must exist`,
+    );
+    assert.ok(existsSync(resolve(dir, ".agentshield.json")));
+
+    const readme = readFileSync(readmePath, "utf8");
+    assert.match(readme, /ritual\.policy\.yaml/);
+    assert.match(readme, /agentshield up --dry-run/);
+    assert.match(readFileSync(toolConfigPath, "utf8"), starter.toolGuard);
+
+    const validation = parseRitualPolicyYaml(readFileSync(policyPath, "utf8"));
+    assert.equal(validation.valid, true, validation.errors.join("; "));
+    assert.equal(validation.manifest.airGapped, true);
+
+    const execArgs = existsSync(builtCli)
+      ? [builtCli, "up", "--config", policyPath, "--dry-run", "--json"]
+      : [tsxCli, srcCli, "up", "--config", policyPath, "--dry-run", "--json"];
+    const stdout = execFileSync(process.execPath, execArgs, {
+      encoding: "utf8",
+      cwd: repoRoot,
+    });
+    const parsed = JSON.parse(stdout);
+    assert.equal(parsed.valid, true);
+    assert.equal(parsed.dryRun, true);
+    assert.deepEqual(parsed.plan.layersEnabled, ["agentshield", "dbshield", "skillprism"]);
+  }
+});

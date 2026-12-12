@@ -11,7 +11,7 @@ export interface CommandInspectionResult {
  * File basenames or target patterns that contain high-risk secrets.
  */
 const SENSITIVE_TARGET_FILES =
-  /(?:^|[\s'"\/\\=:<]|HEAD:)(?:\.e(?:nv|[\?*]v|\.{0,2}nv)(?:\.(?!(?:example|sample|template)(?:$|['"\s|;&><]))[a-zA-Z0-9_\-]+)?|(?:id_rsa|id_ed25519|id_ecdsa)(?!\.pub(?:$|['"\s|;&><]))|\.aws[\/\\](?:credentials|config)|\.npmrc|\.netrc|\.gnupg[\/\\][a-zA-Z0-9_\-]+)(?:$|['"\s|;&><])/i;
+  /(?:^|[\s'"\/\\=:<]|HEAD:)(?:\.e(?:nv|[\?*]v|\.{0,2}nv)(?:\.(?!(?:example|sample|template)(?:$|['"\s|;&><]))[a-zA-Z0-9_\-]+)?|(?:id_rsa|id_ed25519|id_ecdsa)(?!\.pub(?:$|['"\s|;&><]))|\.aws[\/\\](?:credentials|config)|\.kube[\/\\]config|\.docker[\/\\]config\.json|[a-zA-Z0-9_.\-]*\.tfstate(?:\.backup)?|\.npmrc|\.netrc|\.gnupg[\/\\][a-zA-Z0-9_\-]+)(?:$|['"\s|;&><])/i;
 
 /**
  * Direct file-reading utilities, text filters, shell builtins, copy/move operations, and archiving tools.
@@ -122,7 +122,7 @@ const DANGEROUS_COMMAND_PATTERNS = [
   // 3. Reading .env via shell redirection: `< .env` or `while read ... < .env`
   {
     test: (cmd: string) =>
-      /<\s*['"]?(?:[^\s|;&]*[\/\\])?(?:\.env(?!\.(?:example|sample|template)\b)|\.aws[\/\\](?:credentials|config)|(?:id_rsa|id_ed25519|id_ecdsa)(?!\.pub\b)|\.npmrc|\.netrc)/i.test(
+      /<\s*['"]?(?:[^\s|;&]*[\/\\])?(?:\.env(?!\.(?:example|sample|template)\b)|\.aws[\/\\](?:credentials|config)|\.kube[\/\\]config|\.docker[\/\\]config\.json|(?:id_rsa|id_ed25519|id_ecdsa)(?!\.pub\b)|[a-zA-Z0-9_.\-]*\.tfstate(?:\.backup)?|\.npmrc|\.netrc)/i.test(
         cmd,
       ),
     reason: "Blocked attempt to read sensitive file via input redirection into agent context.",
