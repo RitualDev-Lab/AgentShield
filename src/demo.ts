@@ -93,7 +93,7 @@ export function runAgentShieldDemo(options: { silent?: boolean } = {}): DemoRunR
     console.log("   npx @ritualdev-lab/agentshield init-cursor");
     console.log("   npx @ritualdev-lab/agentshield init-claude");
     console.log("🏢 Team Rollout / SOC 2 Audit Setup ($299-$999/team):");
-    console.log("   https://agentshield.ritualdev.in/#pricing  |  security@ritualdev.in");
+    console.log("   https://ritualdev.in/pricing/  |  security@ritualdev.in");
     console.log("★  Star on GitHub: https://github.com/RitualDev-Lab/AgentShield\n");
   }
 

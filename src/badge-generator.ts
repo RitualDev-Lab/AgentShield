@@ -127,7 +127,7 @@ export class VerifiedBadgeGenerator {
    */
   public static getMarkdownSnippet(
     toolName: string,
-    canonicalDomain = "https://agentshield.ritualdev.in",
+    canonicalDomain = "https://ritualdev.in",
     tier: AuditBadgeTier = "verified",
   ): { markdown: string; html: string; shieldsIoBadgeUrl: string } {
     const slug = encodeURIComponent(toolName.toLowerCase().replace(/\s+/g, "-"));
