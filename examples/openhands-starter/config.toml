@@ -1,0 +1,17 @@
+# OpenHands + AgentShield starter configuration.
+
+[core]
+# Run the agent's shell in an isolated Docker sandbox.
+runtime = "docker"
+# Install AgentShield inside the sandbox before the agent starts.
+runtime_extra_deps = """
+npm install -g "@ritualdev-lab/agentshield@>=0.2.2"
+"""
+# Strict, air-gapped AgentShield defaults for every sandbox command.
+runtime_startup_env_vars = { AGENTSHIELD_MODE = "strict", AGENTSHIELD_SANDBOX_PROFILE = "strict", AGENTSHIELD_REDACT_PII = "1", RITUAL_AIR_GAPPED = "1" }
+
+[sandbox]
+base_container_image = "nikolaik/python-nodejs:python3.12-nodejs22"
+timeout = 300
+use_host_network = false
+enable_auto_lint = false
