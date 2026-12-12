@@ -482,14 +482,53 @@ AgentShield is open-source under the Apache-2.0 License. Your sponsorship direct
 
 ### 🌟 Community Contributors & Security Researchers
 
+**Special thanks to every contributor who has helped build, secure, and ship AgentShield:**
+
 <table align="center">
   <tr>
     <td align="center" width="180">
+      <a href="https://github.com/divyanshujethi">
+        <img src="https://github.com/divyanshujethi.png" width="70" style="border-radius: 50%;" alt="Divyanshu Jethi"/><br />
+        <sub><b>divyanshujethi</b></sub>
+      </a><br />
+      <sub>🚀 Founder & Lead — core engine, kernel primitives, daemon, MCP server, releases & governance (191 commits, PRs #23–#122)</sub>
+    </td>
+    <td align="center" width="180">
+      <a href="https://github.com/Sakshisharma1616">
+        <img src="https://github.com/Sakshisharma1616.png" width="70" style="border-radius: 50%;" alt="Sakshi Sharma"/><br />
+        <sub><b>Sakshisharma1616</b></sub>
+      </a><br />
+      <sub>🛡️ Core Maintainer — Phases 1–10 roadmap, Scorecard CI fix (PRs #123–#134)</sub>
+    </td>
+    <td align="center" width="180">
+      <a href="https://github.com/Ritual-Dev-Git">
+        <img src="https://github.com/Ritual-Dev-Git.png" width="70" style="border-radius: 50%;" alt="RitualDev"/><br />
+        <sub><b>Ritual-Dev-Git</b></sub>
+      </a><br />
+      <sub>⚙️ Core Maintainer & Infra — Python/Rust/Go SDKs, CI & Dependabot (PRs #86, #90–#93)</sub>
+    </td>
+    <td align="center" width="180">
+      <a href="https://github.com/flaviomartil">
+        <img src="https://github.com/flaviomartil.png" width="70" style="border-radius: 50%;" alt="Flávio Martil"/><br />
+        <sub><b>flaviomartil</b></sub>
+      </a><br />
+      <sub>🔐 First-time contributor — Cloudflare/Vercel/Supabase detectors (PR #135), sandbox credential-store read tests (PR #136), Aider/OpenHands examples (PR #137)</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="180">
       <a href="https://github.com/ciperx">
-        <img src="https://github.com/ciperx.png" width="70" style="border-radius: 50%;" alt="ciperx"/><br />
+        <img src="https://github.com/ciperx.png" width="70" style="border-radius: 50%;" alt="Andy Setiawan (ciperx)"/><br />
         <sub><b>ciperx</b></sub>
       </a><br />
-      <sub>📜 OWASP ATLAS & AEO (PR #8)</sub>
+      <sub>📜 OWASP LLM02 / MITRE ATLAS mapping & AEO docs (PR #8)</sub>
+    </td>
+    <td align="center" width="180">
+      <a href="https://github.com/adamshatzkamer">
+        <img src="https://github.com/adamshatzkamer.png" width="70" style="border-radius: 50%;" alt="adamshatzkamer"/><br />
+        <sub><b>adamshatzkamer</b></sub>
+      </a><br />
+      <sub>🎨 OG banner artwork — 1200×630 raster banner (PR #7)</sub>
     </td>
     <td align="center" width="180">
       <a href="https://github.com/Voyagerroc-Lab">
@@ -497,6 +536,13 @@ AgentShield is open-source under the Apache-2.0 License. Your sponsorship direct
         <sub><b>Voyagerroc-Lab</b></sub>
       </a><br />
       <sub>🔒 Security & Rules Contributor</sub>
+    </td>
+    <td align="center" width="180">
+      <a href="https://github.com/apps/dependabot">
+        <img src="https://github.com/dependabot.png" width="70" style="border-radius: 50%;" alt="Dependabot"/><br />
+        <sub><b>dependabot[bot]</b></sub>
+      </a><br />
+      <sub>🤖 Automated dependency & CI action updates (35 commits)</sub>
     </td>
   </tr>
 </table>
@@ -508,7 +554,7 @@ AgentShield is open-source under the Apache-2.0 License. Your sponsorship direct
 </p>
 
 <p align="center">
-  Huge thanks to all our open-source <a href="https://github.com/RitualDev-Lab/AgentShield/graphs/contributors">Contributors</a>!
+  🙏 <b>Special thanks</b> to every contributor above — and to everyone who has opened an issue, reported a bypass, reviewed a PR, or spread the word. Huge thanks to all our open-source <a href="https://github.com/RitualDev-Lab/AgentShield/graphs/contributors">Contributors</a>!
 </p>
 
 <div align="center">
