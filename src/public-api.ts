@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Public REST API + SDK Compatibility (Phase 6)
  *
  * The developer-facing API surface over the Phase 1-5 engines:
@@ -136,7 +136,7 @@ export class PublicApi {
   }
 
   private authenticate(headers: Record<string, string>): ApiKeyRecord | null {
-    const auth = headers["authorization"] ?? headers["Authorization"] ?? "";
+    const auth = headers.authorization ?? headers.Authorization ?? "";
     const raw = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length).trim() : "";
     if (!raw) return null;
     const record = this.keysByHash.get(hashKey(raw));
@@ -245,7 +245,7 @@ export class PublicApi {
 
     if (method === "POST" && path === "/v1/scan") {
       if (!this.requireScope(record, "scan")) return this.err(403, "scope 'scan' required", rateHeaders);
-      const text = typeof body["text"] === "string" ? (body["text"] as string) : "";
+      const text = typeof body.text === "string" ? (body.text as string) : "";
       if (!text) return this.err(400, "body.text (string) is required", rateHeaders);
       const findings = this.engine.scan(text);
       return this.ok({ findings, count: findings.length }, rateHeaders);
@@ -253,7 +253,7 @@ export class PublicApi {
 
     if (method === "POST" && path === "/v1/redact") {
       if (!this.requireScope(record, "scan")) return this.err(403, "scope 'scan' required", rateHeaders);
-      const text = typeof body["text"] === "string" ? (body["text"] as string) : "";
+      const text = typeof body.text === "string" ? (body.text as string) : "";
       if (!text) return this.err(400, "body.text (string) is required", rateHeaders);
       const result = redactText(text);
       return this.ok({ sanitizedText: result.sanitizedText, findingCount: result.findings.length }, rateHeaders);
@@ -262,7 +262,7 @@ export class PublicApi {
     if (method === "GET" && path === "/v1/audit") {
       if (!this.requireScope(record, "audit:read")) return this.err(403, "scope 'audit:read' required", rateHeaders);
       if (!this.deps.audit) return this.err(503, "audit system not configured", rateHeaders);
-      const agentId = typeof body["agentId"] === "string" ? (body["agentId"] as string) : undefined;
+      const agentId = typeof body.agentId === "string" ? (body.agentId as string) : undefined;
       const events = this.deps.audit.query(agentId ? { agentId } : {});
       return this.ok({ events, count: events.length }, rateHeaders);
     }
@@ -270,7 +270,7 @@ export class PublicApi {
     if (method === "GET" && path === "/v1/policies") {
       if (!this.requireScope(record, "policies:read")) return this.err(403, "scope 'policies:read' required", rateHeaders);
       if (!this.deps.policies) return this.err(503, "policy manager not configured", rateHeaders);
-      const orgId = typeof body["orgId"] === "string" ? (body["orgId"] as string) : record.orgId ?? "";
+      const orgId = typeof body.orgId === "string" ? (body.orgId as string) : record.orgId ?? "";
       const policies = this.deps.policies.listByScope(orgId).map((p) => ({
         policyId: p.policyId,
         name: p.name,

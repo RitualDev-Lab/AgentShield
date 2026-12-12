@@ -1,4 +1,4 @@
-import assert from "node:assert";
+﻿import assert from "node:assert";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,8 +80,8 @@ describe("Phase 6.24 Agent Integrations", () => {
     assert.deepStrictEqual(cursor.security.deniedCommands, ["rm -rf *"]);
 
     const codex = new CodexAdapter(root).generateConfig(ctx);
-    assert.strictEqual(codex["sandbox_mode"], "workspace-write");
-    assert.strictEqual(codex["approval_policy"], "on-failure");
+    assert.strictEqual(codex.sandbox_mode, "workspace-write");
+    assert.strictEqual(codex.approval_policy, "on-failure");
 
     const copilot = new CopilotAdapter(root).generateConfig(ctx);
     assert.strictEqual(JSON.stringify(copilot).includes("Never output secrets"), true);
@@ -93,7 +93,7 @@ describe("Phase 6.24 Agent Integrations", () => {
     assert.strictEqual(aider.security.autoLint, false);
 
     const windsurf = new WindsurfAdapter(root).generateConfig(ctx) as { rules: string[] };
-    assert.strictEqual(windsurf.rules[0]!.includes("agentshield exec"), true);
+    assert.strictEqual((windsurf.rules[0] ?? "").includes("agentshield exec"), true);
   });
 
   it("health checks: uninstalled vs degraded vs healthy (fail-closed parsing)", () => {
@@ -272,10 +272,10 @@ describe("Phase 6.26 Developer Experience", () => {
     assert.strictEqual(result.toVersion, 2);
     assert.deepStrictEqual(result.droppedKeys, ["mysteryKey"]);
     const migrated = result.migrated as { enforcement: Record<string, unknown>; audit: Record<string, unknown> };
-    assert.strictEqual(migrated.enforcement["mode"], "strict");
-    assert.strictEqual(migrated.enforcement["blockUnauthenticatedEgress"], true);
-    assert.deepStrictEqual(migrated.enforcement["allowedEgressDomains"], ["api.openai.com"]);
-    assert.strictEqual(migrated.audit["redact"], true);
+    assert.strictEqual(migrated.enforcement.mode, "strict");
+    assert.strictEqual(migrated.enforcement.blockUnauthenticatedEgress, true);
+    assert.deepStrictEqual(migrated.enforcement.allowedEgressDomains, ["api.openai.com"]);
+    assert.strictEqual(migrated.audit.redact, true);
     const again = migrateConfig(result.migrated);
     assert.strictEqual(again.notes.length, 0);
     assert.strictEqual(again.fromVersion, 2);
