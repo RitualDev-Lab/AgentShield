@@ -193,7 +193,9 @@ export class PolicyManager {
   ): PolicyVersion | null {
     const policy = this.policies.get(policyId);
     if (!policy) return null;
-    const current = policy.versions[policy.versions.length - 1]!.payload;
+    const latestVersion = policy.versions[policy.versions.length - 1];
+    if (!latestVersion) return null;
+    const current = latestVersion.payload;
     const merged: ManagedPolicyPayload = {
       fleet: { ...(current.fleet ?? {}), ...(patch.fleet ?? {}) },
       remote: { ...(current.remote ?? {}), ...(patch.remote ?? {}) },
@@ -309,7 +311,9 @@ export class PolicyManager {
     let permissions: ProjectPermissionPolicy | undefined;
     const sources: EffectivePolicy["sources"] = [];
     for (const p of matching) {
-      const payload = p.versions[p.versions.length - 1]!.payload;
+      const latest = p.versions[p.versions.length - 1];
+      if (!latest) continue;
+      const payload = latest.payload;
       Object.assign(settings, payload.settings ?? {});
       if (payload.fleet) fleet = { ...(fleet ?? {}), ...payload.fleet };
       if (payload.remote) remote = { ...(remote ?? {}), ...payload.remote };
@@ -330,19 +334,23 @@ export class PolicyManager {
     // Group by scope kind + scopeId overlap (same target chain).
     for (let i = 0; i < orgPolicies.length; i++) {
       for (let j = i + 1; j < orgPolicies.length; j++) {
-        const a = orgPolicies[i]!;
-        const b = orgPolicies[j]!;
+        const a = orgPolicies[i];
+        const b = orgPolicies[j];
+        if (!a || !b) continue;
         // Overlap when same kind+id, or one is org-wide covering the other's chain.
         const overlaps =
           (a.scope.kind === b.scope.kind && a.scope.scopeId === b.scope.scopeId) ||
           a.scope.kind === "organization" ||
           b.scope.kind === "organization";
         if (!overlaps) continue;
-        const pa = a.versions[a.versions.length - 1]!.payload;
-        const pb = b.versions[b.versions.length - 1]!.payload;
+        const latestA = a.versions[a.versions.length - 1];
+        const latestB = b.versions[b.versions.length - 1];
+        if (!latestA || !latestB) continue;
+        const pa = latestA.payload;
+        const pb = latestB.payload;
         const keys: string[] = [];
         for (const k of Object.keys(pa.settings ?? {})) {
-          if (pb.settings && k in pb.settings && pb.settings[k] !== pa.settings![k]) keys.push(k);
+          if (pb.settings && k in pb.settings && pb.settings[k] !== pa.settings?.[k]) keys.push(k);
         }
         const fleetKeys = ["enforceKernelSandbox", "blockUnauthenticatedEgress", "quarantineOnCanaryTrip"] as const;
         for (const k of fleetKeys) {

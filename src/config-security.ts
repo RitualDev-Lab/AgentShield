@@ -83,7 +83,10 @@ const SEVERITY_WEIGHT: Record<ConfigFindingSeverity, number> = {
 
 const BLANKET_ALLOW = /^(\*|Bash\(\*\)|Edit\(\*\)|Write\(\*\)|all)$/i;
 const SECRET_ENV_KEY = /(KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)/i;
-const INSTRUCTION_FILES = /(CLAUDE\.md|AGENTS\.md|\.cursorrules|GEMINI\.md|COPILOT.*\.md)$/i;
+// Bounded, basename-anchored match (avoids polynomial-regex CodeQL alert
+// on uncontrolled paths): the "copilot...md" alternative is checked with a
+// bounded quantifier instead of an unbounded `.*`.
+const INSTRUCTION_FILES = /^(?:.*[\\/])?(?:CLAUDE\.md|AGENTS\.md|\.cursorrules|GEMINI\.md|COPILOT[\w .-]{0,40}\.md)$/i;
 
 /** Flatten a parsed config into dotted key paths (leaf values stringified). */
 export function flattenConfig(obj: Record<string, unknown>, prefix = "", out: Record<string, string> = {}): Record<string, string> {
@@ -257,13 +260,14 @@ export class AgentConfigSecurityScanner {
     if (baseline) {
       drift = this.detectDrift(this.fingerprint(files, now), baseline);
       const sensitive = drift.filter((d) => /allow|permission|hook|command|env|url/i.test(d.key));
-      if (sensitive.length > 0)
+      const firstDrift = sensitive[0];
+      if (firstDrift)
         findings.push({
           ruleId: "config-drift-sensitive-keys",
           severity: "high",
           agent: "generic",
           file: "(baseline)",
-          message: `${sensitive.length} sensitive config key(s) drifted from baseline (e.g. ${sensitive[0]!.file}:${sensitive[0]!.key} ${sensitive[0]!.change}).`,
+          message: `${sensitive.length} sensitive config key(s) drifted from baseline (e.g. ${firstDrift.file}:${firstDrift.key} ${firstDrift.change}).`,
         });
     }
 

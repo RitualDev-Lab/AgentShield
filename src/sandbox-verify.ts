@@ -50,7 +50,7 @@ export interface SandboxVerifyOptions {
  * everything except reads under the workspace and writes to it.
  */
 export function generateSeatbeltProfile(workspaceDir: string): string {
-  const esc = workspaceDir.replace(/"/g, '\\"');
+  const esc = workspaceDir.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   return `(version 1)
 (allow default)
 ;; Deny-by-default adjustments for AgentShield-managed agents:

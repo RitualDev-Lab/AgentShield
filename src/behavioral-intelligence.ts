@@ -146,7 +146,10 @@ export class BehavioralIntelligence {
     // Command-sequence grams over consecutive command-category events.
     const cmds = inWindow.filter((e) => e.category === "command");
     for (let i = 0; i + 1 < cmds.length; i++) {
-      const gram = `${commandToken(cmds[i]!.action)}->${commandToken(cmds[i + 1]!.action)}`;
+      const cur = cmds[i];
+      const nxt = cmds[i + 1];
+      if (!cur || !nxt) continue;
+      const gram = `${commandToken(cur.action)}->${commandToken(nxt.action)}`;
       grams.set(gram, (grams.get(gram) ?? 0) + 1);
     }
 
@@ -225,9 +228,12 @@ export class BehavioralIntelligence {
       const grams = this.sequenceGrams.get(agentId) ?? new Map<string, number>();
       const cmds = events.filter((e) => e.category === "command");
       for (let i = 0; i + 1 < cmds.length; i++) {
-        const gram = `${commandToken(cmds[i]!.action)}->${commandToken(cmds[i + 1]!.action)}`;
+        const cur = cmds[i];
+        const nxt = cmds[i + 1];
+        if (!cur || !nxt) continue;
+        const gram = `${commandToken(cur.action)}->${commandToken(nxt.action)}`;
         if (!grams.has(gram) && grams.size > 0) {
-          push({ kind: "unusual-sequence", severity: "medium", agentId, sequence: cmds[i + 1]!.sequence, message: `new command sequence ${gram}`, evidence: [cmds[i]!.action, cmds[i + 1]!.action] });
+          push({ kind: "unusual-sequence", severity: "medium", agentId, sequence: nxt.sequence, message: `new command sequence ${gram}`, evidence: [cur.action, nxt.action] });
         }
       }
 
@@ -242,7 +248,7 @@ export class BehavioralIntelligence {
       // 4. Bulk sensitive-file reads (exfiltration shape).
       const sensitiveReads = events.filter((e) => e.category === "filesystem" && SENSITIVE_PATH.test(e.target));
       if (sensitiveReads.length >= 5) {
-        push({ kind: "bulk-file-read", severity: "critical", agentId, sequence: sensitiveReads[0]!.sequence, message: `${sensitiveReads.length} sensitive-path accesses in the analysis window`, evidence: sensitiveReads.slice(0, 5).map((e) => e.target) });
+        push({ kind: "bulk-file-read", severity: "critical", agentId, sequence: sensitiveReads[0]?.sequence ?? 0, message: `${sensitiveReads.length} sensitive-path accesses in the analysis window`, evidence: sensitiveReads.slice(0, 5).map((e) => e.target) });
       }
     }
 

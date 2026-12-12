@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Developer Experience Toolkit (Phase 6)
  *
  * - Interactive onboarding wizard (`runOnboarding`): detect -> recommend ->
@@ -80,8 +80,8 @@ export function detectProject(root: string, now: number = Date.now()): DetectedP
   }
   return {
     root,
-    isGitRepo: markers["git"] === true,
-    hasCi: markers["githubActions"] === true || markers["gitlabCi"] === true,
+    isGitRepo: markers.git === true,
+    hasCi: markers.githubActions === true || markers.gitlabCi === true,
     stacks,
     markers,
     detectedAt: now,
@@ -130,7 +130,7 @@ export const CONFIG_TEMPLATES: Record<string, ConfigTemplate> = {
   },
   "audit-only": {
     id: "audit-only",
-    description: "Observe everything, block nothing — safe rollout starting point.",
+    description: "Observe everything, block nothing â€” safe rollout starting point.",
     config: {
       version: 2,
       enforcement: { mode: "audit-only" },
@@ -168,7 +168,7 @@ export function recommendTemplate(project: DetectedProject): string {
 
 /**
  * Plan (and in normal/debug mode, describe the writes of) onboarding.
- * Pure planning: no files are written by this function in any mode —
+ * Pure planning: no files are written by this function in any mode â€”
  * callers apply `generatedConfig` / adapter configs themselves, which
  * keeps dry-run honest and normal mode explicit.
  */
@@ -181,7 +181,10 @@ export function planOnboarding(
   const registry = new IntegrationRegistry(root);
   const detectedAgents = registry.detectAll().filter((d) => d.status === "detected").map((d) => d.agentId);
   const templateId = opts.templateId ?? recommendTemplate(project);
-  const template = CONFIG_TEMPLATES[templateId] ?? CONFIG_TEMPLATES["audit-only"]!;
+  const template =
+    CONFIG_TEMPLATES[templateId] ??
+    CONFIG_TEMPLATES["audit-only"] ??
+    ({ id: "audit-only", name: "Audit only", description: "rules engine scanning", artifacts: [] } as (typeof CONFIG_TEMPLATES)[string]);
 
   const steps: OnboardingStep[] = [
     {
@@ -238,7 +241,7 @@ export function formatHumanReport(title: string, findings: HumanFinding[], gener
   const lines: string[] = [
     `# ${title}`,
     `Generated: ${new Date(generatedAt).toISOString()}`,
-    `Findings: ${findings.length} (critical ${counts["critical"]}, high ${counts["high"]}, medium ${counts["medium"]}, low ${counts["low"]}, info ${counts["info"]})`,
+    `Findings: ${findings.length} (critical ${counts.critical}, high ${counts.high}, medium ${counts.medium}, low ${counts.low}, info ${counts.info})`,
     "",
   ];
   if (findings.length === 0) {
@@ -291,13 +294,13 @@ export function runDiagnostics(root: string, now: number = Date.now()): Diagnost
     try {
       const parsed = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
       const migrated = migrateConfig(parsed);
-      add("agentshield-config", parsed["version"] === 2 ? "pass" : "warn", parsed["version"] === 2 ? "v2 config" : `config is v${String(parsed["version"] ?? "?")} — migration available (agentshield migrate)`);
+      add("agentshield-config", parsed.version === 2 ? "pass" : "warn", parsed.version === 2 ? "v2 config" : `config is v${String(parsed.version ?? "?")} â€” migration available (agentshield migrate)`);
       void migrated;
     } catch {
-      add("agentshield-config", "fail", ".agentshield.json is not valid JSON — restore from backup or regenerate (agentshield init)");
+      add("agentshield-config", "fail", ".agentshield.json is not valid JSON â€” restore from backup or regenerate (agentshield init)");
     }
   } else {
-    add("agentshield-config", "warn", "no .agentshield.json — run `agentshield init` or the onboarding wizard");
+    add("agentshield-config", "warn", "no .agentshield.json â€” run `agentshield init` or the onboarding wizard");
   }
 
   add("sdk-compatibility", "pass", `api ${API_VERSION}; sdks: ${Object.entries(SDK_COMPATIBILITY).map(([k, v]) => `${k}>=${v.minServerVersion}`).join(", ")}`);
@@ -326,7 +329,7 @@ export interface MigrationResult {
  * reported in `droppedKeys`.
  */
 export function migrateConfig(config: Record<string, unknown>): MigrationResult {
-  const fromVersion = typeof config["version"] === "number" ? (config["version"] as number) : 1;
+  const fromVersion = typeof config.version === "number" ? (config.version as number) : 1;
   if (fromVersion >= 2) {
     return { migrated: { ...config }, fromVersion, toVersion: fromVersion, notes: [], droppedKeys: [] };
   }
@@ -338,32 +341,32 @@ export function migrateConfig(config: Record<string, unknown>): MigrationResult 
   // v1 flat keys -> v2 nested enforcement/audit.
   const enforcement: Record<string, unknown> = {};
   const audit: Record<string, unknown> = {};
-  if (typeof config["mode"] === "string") {
-    enforcement["mode"] = config["mode"];
-    notes.push(`mode: '${String(config["mode"])}' -> enforcement.mode`);
+  if (typeof config.mode === "string") {
+    enforcement.mode = config.mode;
+    notes.push(`mode: '${String(config.mode)}' -> enforcement.mode`);
   }
-  if (config["strict"] === true) {
-    enforcement["blockUnauthenticatedEgress"] = true;
+  if (config.strict === true) {
+    enforcement.blockUnauthenticatedEgress = true;
     notes.push("strict: true -> enforcement.blockUnauthenticatedEgress");
   }
-  if (typeof config["redact"] === "boolean") {
-    audit["redact"] = config["redact"];
+  if (typeof config.redact === "boolean") {
+    audit.redact = config.redact;
     notes.push("redact -> audit.redact");
   }
-  if (typeof config["retentionDays"] === "number") {
-    audit["retentionDays"] = config["retentionDays"];
+  if (typeof config.retentionDays === "number") {
+    audit.retentionDays = config.retentionDays;
     notes.push("retentionDays -> audit.retentionDays");
   }
-  if (Array.isArray(config["allowlist"])) {
-    enforcement["allowedEgressDomains"] = config["allowlist"];
+  if (Array.isArray(config.allowlist)) {
+    enforcement.allowedEgressDomains = config.allowlist;
     notes.push("allowlist -> enforcement.allowedEgressDomains");
   }
   for (const key of Object.keys(config)) {
     if (!known.has(key)) droppedKeys.push(key);
   }
   if (droppedKeys.length > 0) notes.push(`dropped unknown keys (review before applying): ${droppedKeys.join(", ")}`);
-  if (Object.keys(enforcement).length > 0) migrated["enforcement"] = enforcement;
-  if (Object.keys(audit).length > 0) migrated["audit"] = audit;
+  if (Object.keys(enforcement).length > 0) migrated.enforcement = enforcement;
+  if (Object.keys(audit).length > 0) migrated.audit = audit;
   notes.push("config version 1 -> 2");
   return { migrated, fromVersion, toVersion: 2, notes, droppedKeys };
 }

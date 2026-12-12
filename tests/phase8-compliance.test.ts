@@ -1,4 +1,4 @@
-import assert from "node:assert";
+﻿import assert from "node:assert";
 import { describe, it } from "node:test";
 import {
   AgentIdentityRegistry,
@@ -24,9 +24,9 @@ import {
 function setup() {
   const orgs = new EnterpriseOrgManager();
   const org = orgs.createOrganization("Acme Corp", {}, 1000);
-  const team = orgs.createTeam(org.orgId, "platform", {}, 1000)!;
+  const team = orgs.createTeam(org.orgId, "platform", {}, 1000) as NonNullable<ReturnType<typeof orgs.createTeam>>;
   const inv = (email: string, roles: Array<"admin" | "security_auditor" | "developer">) =>
-    orgs.acceptInvitation(orgs.inviteMember(org.orgId, email, "system", { roles, teamIds: [team.teamId], now: 1000 })!.token, email.split("@")[0], 2000)!;
+    orgs.acceptInvitation((orgs.inviteMember(org.orgId, email, "system", { roles, teamIds: [team.teamId], now: 1000 }) as NonNullable<ReturnType<typeof orgs.inviteMember>>).token, email.split("@")[0], 2000) as NonNullable<ReturnType<typeof orgs.acceptInvitation>>;
   const admin = inv("admin@acme.example", ["admin"]);
   const dev = inv("dev@acme.example", ["developer"]);
   const auditor = inv("auditor@acme.example", ["security_auditor"]);
@@ -51,14 +51,14 @@ describe("Phase 8.32 Compliance Mapping", () => {
   it("covers all six frameworks with honest statuses (implemented/partial/not-implemented)", () => {
     const summaries = frameworkSummary();
     assert.strictEqual(summaries.length, 6);
-    const agentic = summaries.find((s) => s.framework === "owasp-agentic")!;
+    const agentic = summaries.find((s) => s.framework === "owasp-agentic") as NonNullable<ReturnType<typeof summaries.find>>;
     assert.strictEqual(agentic.total, 15);
     assert.ok(agentic.implemented > 5);
-    const llm = summaries.find((s) => s.framework === "owasp-llm")!;
+    const llm = summaries.find((s) => s.framework === "owasp-llm") as NonNullable<ReturnType<typeof summaries.find>>;
     // LLM08 (vector) and LLM09 (misinformation) are honestly not-implemented.
     assert.strictEqual(llm.notImplemented, 2);
     for (const fw of ["nist-ai-rmf", "nist-csf", "soc2", "iso27001"] as const) {
-      const s = summaries.find((x) => x.framework === fw)!;
+      const s = summaries.find((x) => x.framework === fw) as NonNullable<ReturnType<typeof summaries.find>>;
       assert.ok(s.total > 0, fw);
       assert.ok(s.coveragePercent >= 50, `${fw} coverage ${s.coveragePercent}`);
     }
@@ -109,7 +109,8 @@ describe("Phase 8.33 Compliance Reporting", () => {
 
     // Tamper an artifact -> verification must fail closed.
     const tampered = structuredClone(bundle) as typeof bundle;
-    (tampered.artifacts["organization"] as { organization?: { score: number } }).organization!.score = 999;
+    const orgArtifact = tampered.artifacts.organization as { organization?: { score: number } };
+    (orgArtifact.organization as { score: number }).score = 999;
     const bad = s.reporter.verifyEvidenceBundle(tampered);
     assert.strictEqual(bad.valid, false);
     assert.ok(bad.failures.some((f) => f.includes("organization")));
@@ -130,7 +131,7 @@ describe("Phase 8.33 Compliance Reporting", () => {
 describe("Phase 8.34 Enterprise Governance", () => {
   it("policy ownership: assign, unowned detection (fail-closed review)", () => {
     const s = setup();
-    const policy = s.policies.createPolicy("baseline", { kind: "organization", scopeId: s.org.orgId, orgId: s.org.orgId }, { settings: {} }, s.admin.memberId)!;
+    const policy = s.policies.createPolicy("baseline", { kind: "organization", scopeId: s.org.orgId, orgId: s.org.orgId }, { settings: {} }, s.admin.memberId) as NonNullable<ReturnType<typeof s.policies.createPolicy>>;
     assert.deepStrictEqual(s.governance.unownedPolicies(s.org.orgId), [policy.policyId]);
     assert.strictEqual(s.governance.assignPolicyOwner(policy.policyId, s.dev.memberId, s.admin.memberId, 4000), true);
     assert.deepStrictEqual(s.governance.unownedPolicies(s.org.orgId), []);
@@ -156,7 +157,7 @@ describe("Phase 8.34 Enterprise Governance", () => {
 
   it("access review campaign: certify keeps access; revoke cuts it immediately; overdue flags", () => {
     const s = setup();
-    const campaign = s.governance.startAccessReview(s.org.orgId, s.admin.memberId, 1, 10_000)!;
+    const campaign = s.governance.startAccessReview(s.org.orgId, s.admin.memberId, 1, 10_000) as NonNullable<ReturnType<typeof s.governance.startAccessReview>>;
     assert.ok(campaign);
     assert.strictEqual(s.governance.decideAccessReview(campaign.campaignId, s.dev.memberId, false, s.admin.memberId, 11_000), true);
     // Revocation is immediate and fail-closed.
@@ -181,12 +182,12 @@ describe("Phase 8.34 Enterprise Governance", () => {
 
   it("risk acceptance + exceptions: live grants authorize, expired/revoked do not", () => {
     const s = setup();
-    const acc = s.governance.acceptRisk(s.org.orgId, "ctrl-CC6.1", "compensating control in place", s.admin.memberId, 1, 10_000)!;
+    const acc = s.governance.acceptRisk(s.org.orgId, "ctrl-CC6.1", "compensating control in place", s.admin.memberId, 1, 10_000) as NonNullable<ReturnType<typeof s.governance.acceptRisk>>;
     assert.ok(acc);
     assert.strictEqual(s.governance.hasActiveRiskAcceptance(s.org.orgId, "ctrl-CC6.1", 11_000), true);
     assert.strictEqual(s.governance.hasActiveRiskAcceptance(s.org.orgId, "ctrl-CC6.1", 10_000 + 2 * 24 * 3600_000), false);
 
-    const ex = s.governance.grantException(s.org.orgId, "policy-egress", s.admin.memberId, "vendor migration window", 30, 10_000)!;
+    const ex = s.governance.grantException(s.org.orgId, "policy-egress", s.admin.memberId, "vendor migration window", 30, 10_000) as NonNullable<ReturnType<typeof s.governance.grantException>>;
     assert.ok(ex);
     assert.strictEqual(s.governance.hasActiveException(s.org.orgId, "policy-egress", 20_000), true);
     assert.strictEqual(s.governance.revokeException(ex.exceptionId, s.admin.memberId, 21_000), true);

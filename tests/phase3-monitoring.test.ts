@@ -60,7 +60,8 @@ describe("Phase 3.10 Complete Audit System", () => {
 
     // Tamper with a stored entry (simulating log manipulation).
     const internal = (audit as unknown as { entries: AuditEvent[] }).entries;
-    internal[0]!.action = "rm -rf /";
+    const firstEntry = internal[0] as NonNullable<(typeof internal)[number]>;
+    firstEntry.action = "rm -rf /";
     const result = audit.verifyChain();
     assert.strictEqual(result.valid, false);
     assert.strictEqual(result.brokenAt, 1);
@@ -180,8 +181,8 @@ describe("Phase 3.13 Incident Response System", () => {
   it("critical alert opens incident and auto-contains (sessions, suspension, creds)", async () => {
     const { agent, credentials, sessions, responder } = await setup();
     const issued = await credentials.issue({ agentId: agent.agentId, scopes: ["read"], now: 1000 });
-    const s = sessions.createSession({ agentId: agent.agentId, scopes: ["read"], now: 1000 })!;
-    sessions.attachCredential(s.sessionId, issued!.credential.credentialId);
+    const s = sessions.createSession({ agentId: agent.agentId, scopes: ["read"], now: 1000 }) as NonNullable<ReturnType<typeof sessions.createSession>>;
+    sessions.attachCredential(s.sessionId, (issued as NonNullable<typeof issued>).credential.credentialId);
 
     const incident = await responder.handleAlert(
       {
@@ -199,19 +200,20 @@ describe("Phase 3.13 Incident Response System", () => {
       5000,
     );
     assert.ok(incident);
-    assert.strictEqual(incident!.status, "contained");
+    const contained = incident as NonNullable<ReturnType<typeof responder.handleAlert>> extends Promise<infer T> ? NonNullable<T> : never;
+    assert.strictEqual(contained.status, "contained");
     assert.strictEqual(identitiesStatus(agent.agentId, responder), true);
     // Sessions terminated + credential revoked by containment.
     assert.strictEqual(sessions.validate(s.sessionId, 6000).valid, false);
-    assert.strictEqual(await credentials.redeem(issued!.credential.credentialId, "read", 6000), null);
-    assert.strictEqual(incident!.actionsTaken.length >= 2, true);
-    assert.strictEqual(incident!.recoveryRecommendations.length >= 1, true);
+    assert.strictEqual(await credentials.redeem((issued as NonNullable<typeof issued>).credential.credentialId, "read", 6000), null);
+    assert.strictEqual(contained.actionsTaken.length >= 2, true);
+    assert.strictEqual(contained.recoveryRecommendations.length >= 1, true);
 
     function identitiesStatus(agentId: string, r: IncidentResponder): boolean {
       // eslint-disable-next-line no-use-before-define
-      return r.get(incident!.incidentId)?.actionsTaken.some((a) => a.includes("suspended")) === true && agentId.length > 0;
+      return r.get(contained.incidentId)?.actionsTaken.some((a) => a.includes("suspended")) === true && agentId.length > 0;
     }
-    assert.match(responder.report(incident!.incidentId)!, /secret-exposure|Incident INC-/);
+    assert.match(responder.report(contained.incidentId) as string, /secret-exposure|Incident INC-/);
   });
 
   it("emergency lockdown denies all actions until lifted; medium alerts don't auto-open", async () => {
@@ -239,16 +241,18 @@ describe("Phase 3.13 Incident Response System", () => {
       2000,
     );
     assert.ok(incident);
-    responder.addNote(incident!.incidentId, "op", "Investigating blocked burst", 3000);
-    assert.strictEqual(responder.get(incident!.incidentId)?.timeline.some((t) => t.type === "note"), true);
+    const opened = incident as NonNullable<typeof incident>;
+    responder.addNote(opened.incidentId, "op", "Investigating blocked burst", 3000);
+    assert.strictEqual(responder.get(opened.incidentId)?.timeline.some((t) => t.type === "note"), true);
 
-    const evidence = responder.exportEvidence(incident!.incidentId, [], "op", 4000)!;
+    const evidence = responder.exportEvidence(opened.incidentId, [], "op", 4000);
     assert.ok(evidence);
-    assert.strictEqual(evidence.auditHeadHash.length, 64);
-    assert.strictEqual(Array.isArray(evidence.relatedAuditEvents), true);
+    const ev = evidence as NonNullable<typeof evidence>;
+    assert.strictEqual(ev.auditHeadHash.length, 64);
+    assert.strictEqual(Array.isArray(ev.relatedAuditEvents), true);
 
-    assert.strictEqual(responder.resolve(incident!.incidentId, "op", "misconfigured agent", 5000), true);
-    assert.strictEqual(responder.get(incident!.incidentId)?.status, "resolved");
-    assert.strictEqual(responder.close(incident!.incidentId, "op", 6000), true);
+    assert.strictEqual(responder.resolve(opened.incidentId, "op", "misconfigured agent", 5000), true);
+    assert.strictEqual(responder.get(opened.incidentId)?.status, "resolved");
+    assert.strictEqual(responder.close(opened.incidentId, "op", 6000), true);
   });
 });
