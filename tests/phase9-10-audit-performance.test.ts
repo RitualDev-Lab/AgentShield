@@ -25,7 +25,9 @@ describe("Phase 9 Independent Security Audit", () => {
     tampered.summary.failed = 99;
     assert.strictEqual(audit.verifyIntegrityHash(tampered), false);
     const tampered2 = structuredClone(report);
-    tampered2.claims[0]!.probes[0]!.passed = false;
+    const firstClaim = tampered2.claims[0];
+    const firstProbe = firstClaim?.probes[0];
+    if (firstClaim && firstProbe) firstProbe.passed = false;
     assert.strictEqual(audit.verifyIntegrityHash(tampered2), false);
   });
 
@@ -60,7 +62,7 @@ describe("Phase 10 Performance & Reliability", () => {
     const result = harness.run({ iterations: 60, now: 1_700_000_000_000 });
     const names = result.suites.map((s) => s.name);
     for (const expected of ["scan+redact (mixed payload)", "permission evaluate (deny path)", "dlp classify", "audit record", "audit chain verify", "behavioral analyze"]) {
-      assert.ok(names.some((n) => n.includes(expected.split(" (")[0]!)), `missing suite ${expected}; got ${names.join(", ")}`);
+      assert.ok(names.some((n) => n.includes(expected.split(" (")[0] ?? expected)), `missing suite ${expected}; got ${names.join(", ")}`);
     }
     for (const s of result.suites) {
       assert.ok(s.stats.p50Ms <= s.stats.p95Ms, `${s.name} p50>p95`);
