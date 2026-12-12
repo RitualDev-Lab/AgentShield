@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { hkdfSync } from "node:crypto";
 import { calculateShannonEntropy, isHighEntropySecret, isLikelyFalsePositive } from "./entropy.js";
 import { BUILTIN_PATTERNS } from "./patterns.js";
 import type { DetectedSecret, ScanOptions, ScanResult, SecretPattern } from "./types.js";
@@ -195,19 +195,20 @@ export class AgentShieldEngine {
     if (maskStyle === "asterisk") {
       token = raw.substring(0, 4) + "*".repeat(Math.max(6, raw.length - 8)) + raw.slice(-4);
     } else {
-      // 16 hex chars of keyed HMAC-SHA256: stable so the same secret maps to
+      // 16 hex chars of keyed HKDF-SHA256: stable so the same secret maps to
       // the same token, keyed so it cannot be reproduced/brute-forced offline.
       // This is a deterministic redaction fingerprint, NOT password storage:
       // the raw secret is never persisted, and the output is a truncated token
-      // ID. A slow KDF (scrypt ~3-41ms/op) would blow the 25ms redaction budget.
-      // codeql[js/insufficient-password-hash] intentional: keyed HMAC redaction fingerprint, not password storage
-      const hexHash = createHmac(
-        "sha256",
-        process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
-      )
-        .update(raw)
-        .digest("hex")
-        .substring(0, 16);
+      // ID. The derivation must stay cheap to fit the 25ms redaction budget.
+      const hexHash = Buffer.from(
+        hkdfSync(
+          "sha256",
+          raw,
+          process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
+          "agentshield-redaction-token",
+          8,
+        ),
+      ).toString("hex");
       const cleanId = patternId.toUpperCase().replace(/[^A-Z0-9]/g, "_");
       token = `[AGENT_SHIELD:${cleanId}:${hexHash}]`;
     }

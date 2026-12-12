@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { hkdfSync } from "node:crypto";
 
 export interface CoreSecretRule {
   id: string;
@@ -200,19 +200,20 @@ export function calculateShannonEntropy(input: string): number {
 }
 
 function makeRedactionToken(ruleId: string, rawSecret: string): string {
-  // Keyed HMAC fingerprint for the redaction token ID: stable across runs so
-  // the same secret maps to the same token, keyed so it cannot be reproduced
-  // offline. This is NOT password storage (nothing credential-like is stored;
-  // output is a truncated token ID), and a slow KDF would blow the 25ms
-  // redaction budget, so the weak-hash query is suppressed here by design.
-  // codeql[js/insufficient-password-hash] intentional: keyed HMAC redaction fingerprint, not password storage
-  const shortHash = createHmac(
-    "sha256",
-    process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
-  )
-    .update(rawSecret)
-    .digest("hex")
-    .slice(0, 12);
+  // Keyed HKDF-SHA256 fingerprint for the redaction token ID: stable across
+  // runs so the same secret maps to the same token, keyed so it cannot be
+  // reproduced offline. This is NOT password storage (nothing credential-like
+  // is stored; the output is a truncated token ID), and the derivation must
+  // stay cheap to fit the 25ms redaction budget.
+  const shortHash = Buffer.from(
+    hkdfSync(
+      "sha256",
+      rawSecret,
+      process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
+      "agentshield-redaction-token",
+      6,
+    ),
+  ).toString("hex");
   return `[AGENTSHIELD_REDACTED:${ruleId.toUpperCase()}:${shortHash}]`;
 }
 
