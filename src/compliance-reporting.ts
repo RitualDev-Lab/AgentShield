@@ -125,7 +125,7 @@ export class ComplianceReporter {
       const statuses = this.deps.policies.enforcementStatus(targetId, orgId);
       const byStatus: Record<string, number> = {};
       for (const s of statuses) byStatus[s.status] = (byStatus[s.status] ?? 0) + 1;
-      lines.push(`Target ${targetId}: enforced=${byStatus["enforced"] ?? 0} stale=${byStatus["stale"] ?? 0} never-deployed=${byStatus["never-deployed"] ?? 0}`);
+      lines.push(`Target ${targetId}: enforced=${byStatus.enforced ?? 0} stale=${byStatus.stale ?? 0} never-deployed=${byStatus["never-deployed"] ?? 0}`);
     }
     return lines.join("\n");
   }
@@ -189,9 +189,9 @@ export class ComplianceReporter {
       incidents: this.deps.incidents.list({}),
       orgAuditTail: this.deps.orgs.auditHistory(orgId).slice(-200),
     };
-    if (opts.frameworks) artifacts["frameworksRequested"] = opts.frameworks;
+    if (opts.frameworks) artifacts.frameworksRequested = opts.frameworks;
     if (this.deps.secretAssessment && opts.secretFindings) {
-      artifacts["secretControlAssessment"] = this.deps.secretAssessment.audit(opts.secretFindings);
+      artifacts.secretControlAssessment = this.deps.secretAssessment.audit(opts.secretFindings);
     }
     const hashes: Record<string, string> = {};
     for (const [name, content] of Object.entries(artifacts)) hashes[name] = sha256(canonicalJson(content));

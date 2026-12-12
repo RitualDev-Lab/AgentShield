@@ -159,7 +159,7 @@ export class EnterpriseGovernance {
   public approvalStats(orgId: string): { total: number; approved: number; rejected: number; expired: number; escalated: number; pending: number; medianDecisionMs: number | null } {
     const queue = this.approvals.queue({ orgId });
     const decided = queue.filter((r) => r.decidedAt !== undefined);
-    const times = decided.map((r) => r.decidedAt! - r.createdAt).sort((a, b) => a - b);
+    const times = decided.map((r) => (r.decidedAt ?? r.createdAt) - r.createdAt).sort((a, b) => a - b);
     return {
       total: queue.length,
       approved: queue.filter((r) => r.status === "approved").length,
@@ -167,7 +167,7 @@ export class EnterpriseGovernance {
       expired: queue.filter((r) => r.status === "expired").length,
       escalated: queue.filter((r) => r.status === "escalated" || r.escalatedAt !== undefined).length,
       pending: queue.filter((r) => r.status === "pending" || r.status === "escalated").length,
-      medianDecisionMs: times.length > 0 ? times[Math.floor(times.length / 2)]! : null,
+      medianDecisionMs: times.length > 0 ? (times[Math.floor(times.length / 2)] ?? null) : null,
     };
   }
 
