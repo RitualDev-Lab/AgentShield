@@ -244,8 +244,8 @@ export class ClaudeCodeAdapter extends AgentIntegrationAdapter {
   }
 
   protected hooksWiredIn(config: Record<string, unknown> | null): boolean {
-    const hooks = config?.["hooks"] as Record<string, unknown> | undefined;
-    const pre = hooks?.["PreToolUse"] as Array<Record<string, unknown>> | undefined;
+    const hooks = config?.hooks as Record<string, unknown> | undefined;
+    const pre = hooks?.PreToolUse as Array<Record<string, unknown>> | undefined;
     if (!Array.isArray(pre)) return false;
     return JSON.stringify(pre).includes("agentshield");
   }

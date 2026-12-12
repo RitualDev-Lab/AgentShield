@@ -103,15 +103,18 @@ export function editDistance(a: string, b: string): number {
     Array.from({ length: n + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
   );
   for (let i = 1; i <= m; i++) {
+    const row = dp[i];
+    const prevRow = dp[i - 1];
+    if (!row || !prevRow) continue;
     for (let j = 1; j <= n; j++) {
-      dp[i]![j] = Math.min(
-        dp[i - 1]![j]! + 1,
-        dp[i]![j - 1]! + 1,
-        dp[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+      row[j] = Math.min(
+        (prevRow[j] ?? 0) + 1,
+        (row[j - 1] ?? 0) + 1,
+        (prevRow[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
       );
     }
   }
-  return dp[m]![n]!;
+  return dp[m]?.[n] ?? 0;
 }
 
 /** Parse "1.2.3" into [1,2,3]; non-numeric segments become 0 (best-effort). */
@@ -123,7 +126,7 @@ export function parseVersion(v: string): [number, number, number] {
 
 function cmpVersion(a: [number, number, number], b: [number, number, number]): number {
   for (let i = 0; i < 3; i++) {
-    if (a[i]! !== b[i]!) return a[i]! < b[i]! ? -1 : 1;
+    if (a[i] !== b[i]) return (a[i] ?? 0) < (b[i] ?? 0) ? -1 : 1;
   }
   return 0;
 }
@@ -135,7 +138,7 @@ export function versionInRange(version: string, range: string): boolean {
   for (const clause of clauses) {
     const m = clause.match(/^(<=|>=|<|>|=)?(.+)$/);
     if (!m) return false;
-    const target = parseVersion(m[2]!);
+    const target = parseVersion(m[2] as string);
     const cmp = cmpVersion(v, target);
     switch (m[1] ?? "=") {
       case "<": if (!(cmp < 0)) return false; break;

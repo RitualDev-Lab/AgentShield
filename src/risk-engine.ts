@@ -272,8 +272,8 @@ export class RiskEngine {
 
     let trend: PostureAssessment["trend"] = "stable";
     if (this.trends.length >= 2) {
-      const first = this.trends[0]!.orgScore;
-      const last = this.trends[this.trends.length - 1]!.orgScore;
+      const first = this.trends[0]?.orgScore ?? 0;
+      const last = this.trends[this.trends.length - 1]?.orgScore ?? first;
       if (last > first + 5) trend = "improving";
       else if (last < first - 5) trend = "worsening";
     }
