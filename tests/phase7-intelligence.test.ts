@@ -92,8 +92,9 @@ describe("Phase 7.28 Behavioral Intelligence", () => {
     intel.learnBaseline("a3", a3, { to: 120 * 60_000 });
     const cmp = intel.compareToPeers("a3", all, 121 * 60_000);
     assert.ok(cmp);
-    assert.strictEqual(cmp!.peers, 2);
-    assert.ok(cmp!.divergentTools.includes("sed"));
+    const peerCmp = cmp as NonNullable<typeof cmp>;
+    assert.strictEqual(peerCmp.peers, 2);
+    assert.ok(peerCmp.divergentTools.includes("sed"));
   });
 });
 
@@ -233,7 +234,7 @@ describe("Phase 7.31 Threat Intelligence Updates", () => {
 
     // Tampered after signing.
     const tampered = makeFeed(2);
-    (tampered.payload.maliciousPackages![0] as { name: string }).name = "innocent-pkg";
+    (tampered.payload.maliciousPackages?.[0] as { name: string }).name = "innocent-pkg";
     assert.strictEqual(mgr.applyFeed(tampered, 3000).applied, false);
     assert.strictEqual(mgr.appliedVersion("malicious-packages"), 1);
 

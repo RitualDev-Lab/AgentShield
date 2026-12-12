@@ -133,11 +133,12 @@ function luhnValid(digits: string): boolean {
 function spansFor(re: RegExp, text: string, dataClass: DataClass, ruleId: string, severity: ClassifiedSpan["severity"], validate?: (v: string) => boolean): ClassifiedSpan[] {
   const out: ClassifiedSpan[] = [];
   re.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
+  let m = re.exec(text);
+  while (m !== null) {
     if (validate && !validate(m[0])) continue;
     out.push({ dataClass, ruleId, severity, start: m.index, end: m.index + m[0].length, preview: previewOf(m[0], dataClass) });
     if (m[0].length === 0) re.lastIndex++;
+    m = re.exec(text);
   }
   return out;
 }
@@ -223,7 +224,7 @@ export class DlpEngine {
       let rebuilt = text;
       const sorted = [...maskSpans].sort((a, b) => b.start - a.start);
       for (const s of sorted) {
-        rebuilt = rebuilt.slice(0, s.start) + `[${s.dataClass} redacted]` + rebuilt.slice(s.end);
+        rebuilt = `${rebuilt.slice(0, s.start)}[${s.dataClass} redacted]${rebuilt.slice(s.end)}`;
       }
       result = redactText(rebuilt, { maskStyle: this.policy.maskStyle }).sanitizedText;
     }
