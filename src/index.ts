@@ -62,3 +62,36 @@ export * from "./agent-identity.js";
 export * from "./jit-credentials.js";
 export * from "./multi-agent.js";
 export * from "./agent-sessions.js";
+export * from "./audit-system.js";
+export * from "./threat-detection.js";
+export * from "./risk-engine.js";
+export * from "./incident-response.js";
+
+export * from "./mcp-scanner.js";
+export * from "./skill-scanner.js";
+export * from "./dependency-security.js";
+export * from "./config-security.js";
+
+export * from "./enterprise-org.js";
+export * from "./policy-management.js";
+export * from "./enterprise-approvals.js";
+export * from "./enterprise-auth.js";
+export * from "./enterprise-dashboard.js";
+
+export * from "./integrations.js";
+export * from "./public-api.js";
+export * from "./dx.js";
+export * from "./cicd.js";
+
+export * from "./behavioral-intelligence.js";
+export * from "./context-engine.js";
+export * from "./dlp.js";
+export * from "./threat-intel.js";
+
+export * from "./compliance-mapping.js";
+export * from "./compliance-reporting.js";
+export * from "./enterprise-governance.js";
+
+export * from "./independent-audit.js";
+
+export * from "./performance-reliability.js";
