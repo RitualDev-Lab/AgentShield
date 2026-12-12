@@ -259,7 +259,7 @@ ${bountyHarnessCommand}
 \`\`\`
 
 - **Security Hall of Fame**: Confirmed reproducible bypasses and secret leak exploits receive Safe Harbor protection and public recognition on our [Security Hall of Fame](https://ritualdev.in/trust).
-- **Transparency**: Once verified and patched, disclosures are recorded on the [AgentShield Public Transparency Ledger](https://agentshield.ritualdev.in/transparency) with full credit attributed to the researcher.
+- **Transparency**: Once verified and patched, disclosures are recorded on the [AgentShield Public Transparency Ledger](https://ritualdev.in/transparency) with full credit attributed to the researcher.
 - **SLA**: Our security triage team reviews private advisories within 24 hours.
 
 *AgentShield Security Operations — Zero-Leak Defense for AI Coding Agents*`;

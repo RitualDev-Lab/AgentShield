@@ -1536,7 +1536,7 @@ Direct verification link:
     const { VerifiedBadgeGenerator } = await import("./badge-generator.js");
     const snippet = VerifiedBadgeGenerator.getMarkdownSnippet(
       toolName,
-      "https://agentshield.ritualdev.in",
+      "https://ritualdev.in",
       tier,
     );
     const signature = repoUrl
@@ -1563,7 +1563,7 @@ Direct verification link:
       console.log("Cryptographic Verification Signature:");
       console.log(`  ${signature}`);
       console.log(
-        `  Verify URL: https://agentshield.ritualdev.in/api/v1/badges/verify?tool=${encodeURIComponent(toolName)}&repo=${encodeURIComponent(repoUrl)}&tier=${tier}&hash=${signature}\n`,
+        `  Verify URL: https://ritualdev.in/api/v1/badges/verify?tool=${encodeURIComponent(toolName)}&repo=${encodeURIComponent(repoUrl)}&tier=${tier}&hash=${signature}\n`,
       );
     }
     process.exit(0);

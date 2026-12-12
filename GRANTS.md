@@ -3,7 +3,7 @@
 ## 🎯 Executive Overview
 
 **Project**: AgentShield  
-**Canonical Domain**: [https://agentshield.ritualdev.in/](https://agentshield.ritualdev.in/)  
+**Canonical Domain**: [https://ritualdev.in/pricing/](https://ritualdev.in/pricing/)  
 **Primary Repository**: [https://github.com/RitualDev-Lab/AgentShield](https://github.com/RitualDev-Lab/AgentShield)  
 **License**: Apache-2.0 (OSI-Approved, Open-Source Certified)  
 **Classification**: AI Agentic Cybersecurity, Supply Chain Defense, Zero-Leak Secret Interception, AST Sandbox

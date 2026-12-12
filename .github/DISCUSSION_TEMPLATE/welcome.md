@@ -19,4 +19,4 @@ We use GitHub Discussions for community conversations, sharing detection rules, 
 ### Community Guidelines
 1. **Never Post Real Credentials**: Always use synthetic dummy tokens (e.g. `sk_test_...` or `AKIA0000000000000000`) in code snippets.
 2. **Be Constructive & Collaborative**: We follow the Contributor Covenant Code of Conduct.
-3. **Official Docs**: Visit [https://agentshield.ritualdev.in/](https://agentshield.ritualdev.in/) or read [llms.txt](https://agentshield.ritualdev.in/llms.txt).
+3. **Official Docs**: Visit [https://ritualdev.in/pricing/](https://ritualdev.in/pricing/) or read [llms.txt](https://ritualdev.in/pricing/llms.txt).

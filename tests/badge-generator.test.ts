@@ -65,14 +65,14 @@ describe("Phase 2: Secured by AgentShield Verified Sponsor Badge Suite", () => {
   test("generates valid markdown and html badge snippets for README.md", () => {
     const snippet = VerifiedBadgeGenerator.getMarkdownSnippet(
       toolName,
-      "https://agentshield.ritualdev.in",
+      "https://ritualdev.in",
       "verified",
     );
     assert.ok(snippet.markdown.startsWith("[![Secured by AgentShield]("));
     const targetUrlMatch = snippet.markdown.match(/\((https:\/\/[^)]+)\)$/);
     assert.ok(targetUrlMatch, "Markdown snippet must contain target verify URL");
     const targetUrl = new URL(targetUrlMatch[1]);
-    assert.strictEqual(targetUrl.origin, "https://agentshield.ritualdev.in");
+    assert.strictEqual(targetUrl.origin, "https://ritualdev.in");
     assert.strictEqual(targetUrl.pathname, "/verify/superfile");
     assert.ok(snippet.shieldsIoBadgeUrl.includes("Secured%20by"));
     assert.ok(snippet.html.includes("<img src="));
@@ -80,7 +80,7 @@ describe("Phase 2: Secured by AgentShield Verified Sponsor Badge Suite", () => {
     // Test OWASP LLM06 markdown snippet
     const owaspSnippet = VerifiedBadgeGenerator.getMarkdownSnippet(
       toolName,
-      "https://agentshield.ritualdev.in",
+      "https://ritualdev.in",
       "owasp-llm06",
     );
     assert.ok(owaspSnippet.markdown.includes("OWASP%20LLM06%20Compliant"));
