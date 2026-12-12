@@ -371,7 +371,8 @@ export class ThreatDetector {
     // Escalate severity when contributions stack high (risk-based alerting).
     for (const a of raised) {
       if (a.riskContribution >= this.opts.highRiskThreshold && SEVERITY_RANK[a.severity] < 3) {
-        a.severity = (["low", "medium", "high", "critical"] as ThreatSeverity[])[SEVERITY_RANK[a.severity] + 1]!;
+        const nextSeverity = (["low", "medium", "high", "critical"] as ThreatSeverity[])[SEVERITY_RANK[a.severity] + 1];
+        if (nextSeverity) a.severity = nextSeverity;
       }
     }
     return raised;

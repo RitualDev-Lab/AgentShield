@@ -16,7 +16,7 @@
 
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { redactText } from "./core-redactor.js";
-import { TamperEvidentLedger } from "./ledger.js";
+import type { TamperEvidentLedger } from "./ledger.js";
 
 export type AuditCategory =
   | "command"
@@ -208,14 +208,18 @@ export class AuditSystem {
     const { maxAgeMs, maxEntries } = this.retention;
     if (maxAgeMs && maxAgeMs > 0) {
       const cutoff = now - maxAgeMs;
-      while (this.entries.length > 0 && this.entries[0]!.at < cutoff) {
-        const dropped = this.entries.shift()!;
+      while (this.entries.length > 0) {
+        const first = this.entries[0];
+        if (!first || first.at >= cutoff) break;
+        const dropped = this.entries.shift();
+        if (!dropped) break;
         this.anchorHash = dropped.hash;
       }
     }
     if (maxEntries && maxEntries > 0) {
       while (this.entries.length > maxEntries) {
-        const dropped = this.entries.shift()!;
+        const dropped = this.entries.shift();
+        if (!dropped) break;
         this.anchorHash = dropped.hash;
       }
     }
@@ -279,7 +283,7 @@ export class AuditSystem {
    */
   public verifyChain(): ChainVerification {
     let prev = this.anchorHash ?? GENESIS_HASH;
-    let expectedSeq = this.entries.length > 0 ? this.entries[0]!.sequence : 1;
+    let expectedSeq = this.entries[0]?.sequence ?? 1;
     for (const e of this.entries) {
       if (e.sequence !== expectedSeq)
         return { valid: false, brokenAt: e.sequence, entriesChecked: e.sequence - 1, reason: `sequence gap: expected ${expectedSeq}, got ${e.sequence}` };
