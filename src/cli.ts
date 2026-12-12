@@ -11,6 +11,12 @@ import {
   mergeRemotePolicyIntoConfig,
   saveCredentials,
 } from "./remote-policy.js";
+import {
+  LICENSE_PRICING_URL,
+  checkLicensed,
+  getLicenseStatus,
+  verifyLicenseKey,
+} from "./enterprise-license.js";
 import type { DetectedSecret, ScanOptions } from "./types.js";
 import { AGENTSHIELD_VERSION } from "./version.js";
 
@@ -57,7 +63,8 @@ Enterprise Team Fleet & Remote Policy:
   npx @ritualdev-lab/agentshield siem test --target <service>     Test live HTTPS forwarding to Datadog, Splunk, or Webhook
   npx @ritualdev-lab/agentshield logout                           Disconnect machine and clear organization credentials
   npx @ritualdev-lab/agentshield policy sync                      Fetch and synchronize remote enterprise security policy
-  npx @ritualdev-lab/agentshield server [--port <number>]         Run local/self-hosted SaaS Control Plane server MVP
+  npx @ritualdev-lab/agentshield server [--port <number>]         Run local/self-hosted SaaS Control Plane server MVP (Enterprise license required)
+  npx @ritualdev-lab/agentshield license status                    Show AgentShield Enterprise license plan, seats & expiry
   npx @ritualdev-lab/agentshield report [--compliance soc2]       Generate verifiable SOC 2 / ISO 27001 audit PDF & HTML
   npx @ritualdev-lab/agentshield attestation [--org <name>]       Generate cryptographic SOC 2 / ISO 27001 bundle
 
@@ -561,10 +568,29 @@ Direct verification link:
     token = token || process.env.AGENTSHIELD_TOKEN || process.env.AGENTSHIELD_LICENSE_KEY || "";
 
     if (!orgId && token) {
-      if (token.startsWith("ASHIELD-PRO-")) {
+      if (token.startsWith("ASHIELD-LIC-")) {
+        // Phase 2: signed license keys are verified cryptographically.
+        const check = verifyLicenseKey(token);
+        if (!check.valid || !check.claims) {
+          console.error(
+            `❌ Error: Invalid AgentShield license key: ${check.reason ?? "verification failed"}\n   Plans: ${LICENSE_PRICING_URL}`,
+          );
+          process.exit(1);
+        }
+        orgId = check.claims.orgId;
+        console.log(
+          `🔐 [AgentShield] Signed license verified — plan: ${check.claims.plan}, seats: ${check.claims.seats === 0 ? "unlimited" : check.claims.seats}, expires: ${new Date(check.claims.expiresAt).toISOString()}`,
+        );
+      } else if (token.startsWith("ASHIELD-PRO-")) {
         orgId = "pro-individual";
+        console.log(
+          "ℹ️ [AgentShield] Legacy ASHIELD-PRO- key accepted (unverified). Signed ASHIELD-LIC- keys are verified offline — see ENTERPRISE.md.",
+        );
       } else if (token.startsWith("ASHIELD-TEAM-")) {
         orgId = "team-scale";
+        console.log(
+          "ℹ️ [AgentShield] Legacy ASHIELD-TEAM- key accepted (unverified). Signed ASHIELD-LIC- keys are verified offline — see ENTERPRISE.md.",
+        );
       } else {
         orgId = "licensed-developer";
       }
@@ -611,9 +637,34 @@ Direct verification link:
     process.exit(0);
   }
 
+  if (command === "license") {
+    printBanner();
+    const subAction = args[1] || "status";
+    if (subAction === "status") {
+      const status = getLicenseStatus();
+      if (status.licensed) {
+        console.log(`✅ [AgentShield] Licensed — plan: ${status.plan}, seats: ${status.seats === 0 ? "unlimited" : status.seats}`);
+        console.log(`   Org: ${status.orgId}`);
+        console.log(`   Expires: ${new Date(status.expiresAt ?? 0).toISOString()} (${status.daysRemaining} day(s) remaining)`);
+      } else {
+        console.log(`ℹ️ [AgentShield] No valid Enterprise license found.`);
+        console.log(`   ${status.reason}`);
+        console.log(`   Core CLI (scan/redact) stays free under Apache-2.0. Plans: ${LICENSE_PRICING_URL}`);
+      }
+      process.exit(0);
+    }
+    console.error(`❌ Unknown license action '${subAction}'. Usage: agentshield license status`);
+    process.exit(1);
+  }
+
   if (command === "policy") {
     const subAction = args[1] || "sync";
     printBanner();
+    const policyGate = checkLicensed("policy");
+    if (!policyGate.allowed) {
+      console.error(`❌ Error: ${policyGate.reason}\n   Plans: ${LICENSE_PRICING_URL}`);
+      process.exit(1);
+    }
     if (subAction === "sync") {
       const creds = loadCredentials();
       if (!creds) {
@@ -646,6 +697,11 @@ Direct verification link:
 
   if (command === "siem") {
     printBanner();
+    const siemGate = checkLicensed("siem");
+    if (!siemGate.allowed) {
+      console.error(`❌ Error: ${siemGate.reason}\n   Plans: ${LICENSE_PRICING_URL}`);
+      process.exit(1);
+    }
     const subAction = args[1] || "export";
     const { SiemExporter } = await import("./siem.js");
 
@@ -810,6 +866,11 @@ Direct verification link:
 
   if (command === "server") {
     printBanner();
+    const serverGate = checkLicensed("server");
+    if (!serverGate.allowed) {
+      console.error(`❌ Error: ${serverGate.reason}\n   Plans: ${LICENSE_PRICING_URL}`);
+      process.exit(1);
+    }
     let port = 3000;
     const portIdx = args.indexOf("--port");
     if (portIdx !== -1 && args[portIdx + 1]) {
