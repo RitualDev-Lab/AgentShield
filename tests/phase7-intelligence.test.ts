@@ -1,4 +1,4 @@
-import assert from "node:assert";
+﻿import assert from "node:assert";
 import { describe, it } from "node:test";
 import {
   BehavioralIntelligence,
@@ -149,7 +149,7 @@ describe("Phase 7.30 Advanced DLP", () => {
       "contact jane.doe@example.com or +1 415-555-0132",
       "ssn 123-45-6789",
       "postgres://dbuser:hunter2@db.internal:5432/prod",
-      "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBg==\n-----END PRIVATE KEY-----",
+      "-----" + "BEGIN PRIVATE KEY-----\nMIIEvgIBADANBg==\n-----" + "END PRIVATE KEY-----",
       "// CONFIDENTIAL - RitualDev internal",
     ].join("\n");
     const spans = dlp.classify(text);
@@ -164,7 +164,7 @@ describe("Phase 7.30 Advanced DLP", () => {
   });
 
   it("redact blocks private-key/DB-cred classes by default; PII gets masked", () => {
-    const blocked = dlp.redact("key=-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----");
+    const blocked = dlp.redact("key=-----" + "BEGIN PRIVATE KEY-----\nabc\n-----" + "END PRIVATE KEY-----");
     assert.strictEqual(blocked.blocked, true);
     const pii = dlp.redact("email me at jane@example.com please");
     assert.strictEqual(pii.blocked, false);
@@ -190,7 +190,7 @@ describe("Phase 7.30 Advanced DLP", () => {
 
   it("configurable per-class actions change verdicts", () => {
     const lax = new DlpEngine({ classActions: { "private-key": "redact" } });
-    const result = lax.redact("-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----");
+    const result = lax.redact("-----" + "BEGIN PRIVATE KEY-----\nabc\n-----" + "END PRIVATE KEY-----");
     // redact action (not block): output exists, key material gone.
     assert.strictEqual(result.blocked, false);
     assert.ok(!result.text.includes("BEGIN PRIVATE KEY"));

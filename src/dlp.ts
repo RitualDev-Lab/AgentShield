@@ -104,7 +104,35 @@ const PHONE_RE = /(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s])\d{3}[-.\s]\d{4}\b/g;
 const SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 const CARD_RE = /\b(?:\d[ -]?){13,19}\b/g;
 const IBAN_RE = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?\b/g;
-const PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g;
+// PEM blocks are scanned with indexOf (linear) instead of a cross-line
+// regex on uncontrolled input (CodeQL polynomial-regex alert).
+const PEM_BEGIN = "-----BEGIN ";
+const PEM_END = "-----END ";
+const PEM_MARKER = "PRIVATE KEY-----";
+
+function pemSpans(text: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf(PEM_BEGIN, from);
+    if (start < 0) break;
+    const markerAt = text.indexOf(PEM_MARKER, start + PEM_BEGIN.length);
+    if (markerAt < 0) break;
+    const beginEnd = markerAt + PEM_MARKER.length;
+    const type = text.slice(start + PEM_BEGIN.length, markerAt);
+    if (type !== "" && type !== "RSA " && type !== "EC " && type !== "OPENSSH " && type !== "PGP ") {
+      from = beginEnd;
+      continue;
+    }
+    const endToken = `${PEM_END}${type}${PEM_MARKER}`;
+    const endAt = text.indexOf(endToken, beginEnd);
+    if (endAt < 0) break;
+    const end = endAt + endToken.length;
+    spans.push([start, end]);
+    from = end;
+  }
+  return spans;
+}
 const DB_URI_RE = /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp):\/\/[^/\s:@]+:[^/\s@]+@[^\s"']+/gi;
 const PROPRIETARY_MARKER = /(CONFIDENTIAL|PROPRIETARY|INTERNAL ONLY|DO NOT DISTRIBUTE|trade secret)/i;
 
@@ -170,7 +198,16 @@ export class DlpEngine {
     spans.push(...spansFor(CARD_RE, text, "personal-data", "pii-card", "critical", luhnValid));
     spans.push(...spansFor(IBAN_RE, text, "personal-data", "pii-iban", "high", (v) => v.replace(/ /g, "").length >= 15));
 
-    spans.push(...spansFor(PEM_RE, text, "private-key", "pem-private-key", "critical"));
+    for (const [start, end] of pemSpans(text)) {
+      spans.push({
+        dataClass: "private-key",
+        ruleId: "pem-private-key",
+        severity: "critical",
+        start,
+        end,
+        preview: previewOf(text.slice(start, end), "private-key"),
+      });
+    }
     spans.push(...spansFor(DB_URI_RE, text, "database-credential", "db-connection-string", "critical"));
 
     // Source-code leakage: proprietary markers.
