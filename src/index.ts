@@ -93,3 +93,5 @@ export * from "./compliance-reporting.js";
 export * from "./enterprise-governance.js";
 
 export * from "./independent-audit.js";
+
+export * from "./performance-reliability.js";
