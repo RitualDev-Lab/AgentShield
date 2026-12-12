@@ -332,7 +332,19 @@ export class ThreatDetector {
       }
       // Escalation signals: blocked events mentioning escalation/scope/delegation abuse.
       const hay = `${event.action} ${event.target}`.toLowerCase();
-      if (/escalat|scope|denied.*delegate|delegation.*denied|privilege/.test(hay)) {
+      // Plain substring checks (avoids polynomial-regex CodeQL alert on
+      // uncontrolled input): escalation keywords, or "denied" near
+      // "delegat*" in either order within a short window.
+      const deniedAt = hay.indexOf("denied");
+      const delegatAt = hay.indexOf("delegat");
+      const deniedDelegation =
+        deniedAt >= 0 && delegatAt >= 0 && Math.abs(deniedAt - delegatAt) <= 40;
+      if (
+        hay.includes("escalat") ||
+        hay.includes("scope") ||
+        hay.includes("privilege") ||
+        deniedDelegation
+      ) {
         b.escalationAt.push(now);
         b.escalationAt = this.withinWindow(b.escalationAt, now);
         fire(
