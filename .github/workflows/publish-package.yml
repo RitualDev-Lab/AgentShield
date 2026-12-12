@@ -44,6 +44,9 @@ jobs:
         run: |
           mkdir -p release-artifacts /tmp/agentshield-gpr-verify
           pnpm pack --pack-destination release-artifacts
+          # Scorecard Pinned-Dependencies info-level: this installs the locally
+          # packed tarball built in this same job (never downloaded), so there's
+          # no registry version to pin. Dismiss the alert as "used in tests".
           npm install --prefix /tmp/agentshield-gpr-verify ./release-artifacts/*.tgz --ignore-scripts --no-audit --no-fund
           /tmp/agentshield-gpr-verify/node_modules/.bin/agentshield --help >/dev/null
 
@@ -95,6 +98,9 @@ jobs:
         run: |
           mkdir -p release-artifacts /tmp/agentshield-npm-verify
           pnpm pack --pack-destination release-artifacts
+          # Scorecard Pinned-Dependencies info-level: this installs the locally
+          # packed tarball built in this same job (never downloaded), so there's
+          # no registry version to pin. Dismiss the alert as "used in tests".
           npm install --prefix /tmp/agentshield-npm-verify ./release-artifacts/*.tgz --ignore-scripts --no-audit --no-fund
           /tmp/agentshield-npm-verify/node_modules/.bin/agentshield --help >/dev/null
           node --input-type=module -e 'import("/tmp/agentshield-npm-verify/node_modules/@ritualdev-lab/agentshield/dist/index.js").then((m) => { if (!m) throw new Error("Empty export"); })'
