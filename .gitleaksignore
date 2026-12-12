@@ -1,4 +1,10 @@
 # Phase 1-10 fixture tokens (all fake/demo values planted by security tests; verified 2026-12-11)
+# Squash-merged main (ed9f411) re-fingerprinted these fixtures:
+ed9f4111e97a60bed0591a231a32055b5cf844de:src/multi-agent.ts:generic-api-key:5
+2a1b118a4b2ffc02fb58087df4f0d8e57641656b:tests/enterprise-baseline.test.ts:generic-api-key:55
+2a1b118a4b2ffc02fb58087df4f0d8e57641656b:tests/sandbox.test.ts:generic-api-key:74
+2a1b118a4b2ffc02fb58087df4f0d8e57641656b:src/cli.ts:generic-api-key:1464
+2a1b118a4b2ffc02fb58087df4f0d8e57641656b:docs/index.html:generic-api-key:1223
 da2c6ca7493f1f707e2b7fb0c95b86831fcc06ba:src/performance-reliability.ts:generic-api-key:120
 fb8077b4c78c8b48723481908e440e6cf088292d:src/independent-audit.ts:generic-api-key:90
 81e889f74324d6d37503786f41c5b363f6c444c1:tests/phase7-intelligence.test.ts:private-key:151
