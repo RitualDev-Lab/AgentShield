@@ -200,7 +200,8 @@ export class AgentShieldEngine {
       // This is a deterministic redaction fingerprint, NOT password storage:
       // the raw secret is never persisted, and the output is a truncated token
       // ID. A slow KDF (scrypt ~3-41ms/op) would blow the 25ms redaction budget.
-      const hexHash = createHmac( // codeql[js/insufficient-password-hash] intentional: keyed HMAC redaction fingerprint, not password storage
+      // codeql[js/insufficient-password-hash] intentional: keyed HMAC redaction fingerprint, not password storage
+      const hexHash = createHmac(
         "sha256",
         process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
       )

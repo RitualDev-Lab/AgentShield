@@ -205,7 +205,8 @@ function makeRedactionToken(ruleId: string, rawSecret: string): string {
   // offline. This is NOT password storage (nothing credential-like is stored;
   // output is a truncated token ID), and a slow KDF would blow the 25ms
   // redaction budget, so the weak-hash query is suppressed here by design.
-  const shortHash = createHmac( // codeql[js/insufficient-password-hash] intentional: keyed HMAC redaction fingerprint, not password storage
+  // codeql[js/insufficient-password-hash] intentional: keyed HMAC redaction fingerprint, not password storage
+  const shortHash = createHmac(
     "sha256",
     process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
   )
