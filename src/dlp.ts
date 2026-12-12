@@ -99,7 +99,42 @@ export interface OutboundInspection {
   countsByClass: Record<string, number>;
 }
 
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// Linear email scan (indexOf-driven; the classic `[...]+@[...]+` regex is
+// flagged as polynomial by CodeQL on uncontrolled input).
+function isLocalChar(ch: string): boolean {
+  return (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9") || ch === "." || ch === "_" || ch === "%" || ch === "+" || ch === "-";
+}
+function isDomainChar(ch: string): boolean {
+  return (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9") || ch === "." || ch === "-";
+}
+function isAlpha(ch: string): boolean {
+  return (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z");
+}
+
+function emailSpans(text: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  let from = 0;
+  for (;;) {
+    const at = text.indexOf("@", from);
+    if (at < 0) break;
+    // Local part: walk back over allowed chars.
+    let start = at;
+    while (start > 0 && isLocalChar(text[start - 1] as string)) start--;
+    // Domain: walk forward, require a dot followed by >=2 letters.
+    let end = at + 1;
+    while (end < text.length && isDomainChar(text[end] as string)) end++;
+    const domain = text.slice(at + 1, end);
+    const dot = domain.lastIndexOf(".");
+    const valid = start < at && domain.length > 0 && dot > 0 && dot < domain.length - 1 && domain.slice(dot + 1).split("").every(isAlpha) && domain.slice(dot + 1).length >= 2;
+    if (valid) {
+      spans.push([start, end]);
+      from = end;
+    } else {
+      from = at + 1;
+    }
+  }
+  return spans;
+}
 const PHONE_RE = /(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s])\d{3}[-.\s]\d{4}\b/g;
 const SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 const CARD_RE = /\b(?:\d[ -]?){13,19}\b/g;
@@ -192,7 +227,9 @@ export class DlpEngine {
       });
     }
 
-    spans.push(...spansFor(EMAIL_RE, text, "personal-data", "pii-email", "medium"));
+    for (const [start, end] of emailSpans(text)) {
+      spans.push({ dataClass: "personal-data", ruleId: "pii-email", severity: "medium", start, end, preview: previewOf(text.slice(start, end), "personal-data") });
+    }
     spans.push(...spansFor(PHONE_RE, text, "personal-data", "pii-phone", "medium"));
     spans.push(...spansFor(SSN_RE, text, "personal-data", "pii-ssn", "critical"));
     spans.push(...spansFor(CARD_RE, text, "personal-data", "pii-card", "critical", luhnValid));
