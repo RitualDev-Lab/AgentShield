@@ -123,8 +123,12 @@ export class SkillSecurityScanner {
       bodyLines.push(lines[i] as string);
     }
     for (const line of bodyLines) {
-      const m = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
-      if (m?.[1]) out[m[1]] = (m[2] ?? "").trim();
+      // indexOf-based "key: value" split (no regex on uncontrolled input).
+      const colon = line.indexOf(":");
+      if (colon <= 0) continue;
+      const key = line.slice(0, colon).trim();
+      if (!key || /\s/.test(key)) continue;
+      out[key] = line.slice(colon + 1).trim();
     }
     return out;
   }
