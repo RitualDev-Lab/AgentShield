@@ -1,0 +1,6 @@
+# Aider + AgentShield starter configuration.
+# All commands Aider executes run through the AgentShield guard first.
+auto-lint: true
+auto-test: true
+lint-cmd: agentshield exec "npm run lint"
+test-cmd: agentshield exec "npm test"

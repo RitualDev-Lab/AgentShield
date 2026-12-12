@@ -70,7 +70,7 @@ npx @ritualdev-lab/agentshield bounty-verify "your-payload-here"
 
 If you find a bypass, open an issue with your repro—every confirmed bypass gets a regression test and credit in the repo. Check [`THREAT_MODEL.md`](THREAT_MODEL.md) for exact scope and honest OS isolation limits.
 
-[Quick Start](#-instant-30-second-setup) · [Full Guide](GUIDE.md) · [Threat Model](THREAT_MODEL.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [Examples (Claude Code, LangGraph, E2B/Daytona)](examples/) · [GitHub Action](#-3-cicd-security-gate--github-action)
+[Quick Start](#-instant-30-second-setup) · [Full Guide](GUIDE.md) · [Threat Model](THREAT_MODEL.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [Examples (Claude Code, LangGraph, Aider, OpenHands, E2B/Daytona)](examples/) · [GitHub Action](#-3-cicd-security-gate--github-action)
 
 ---
 
