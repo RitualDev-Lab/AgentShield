@@ -18,7 +18,7 @@
 
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { AgentIdentityRegistry } from "./agent-identity.js";
-import { DistributedKeyBroker } from "./distributed-key-broker.js";
+import type { DistributedKeyBroker } from "./distributed-key-broker.js";
 
 export type JitCredentialStatus = "active" | "expired" | "revoked" | "rotated" | "exhausted";
 

@@ -237,7 +237,15 @@ export class CiGateRunner {
 
         if (!addedLines.trim()) continue;
 
-        const scan = activeEngine.scanAndRedact(addedLines, scanOptions);
+        // Documented example credentials (AWS's published AKIA...EXAMPLE
+        // keys and similar) are public documentation values, not leaks.
+        // Suppress them only in the CI gate: general-purpose scrubbing
+        // (surrogates, streaming, MCP proxy) still treats every
+        // credential-shaped token as sensitive.
+        const scan = activeEngine.scanAndRedact(addedLines, {
+          ...scanOptions,
+          allowlist: [...scanOptions.allowlist, "AKIAIOSFODNN7EXAMPLE", "EXAMPLE"],
+        });
         if (scan.hasSecrets) {
           for (const finding of scan.findings) {
             allFindings.push({ ...finding, file });
