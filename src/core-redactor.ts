@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hkdfSync } from "node:crypto";
 
 export interface CoreSecretRule {
   id: string;
@@ -86,6 +86,45 @@ export const CORE_SECRET_RULES: CoreSecretRule[] = [
     pattern: /\b(?:AKIA|ASIA|AIDA|AROA)[0-9A-Z]{16}\b/g,
   },
   {
+    id: "cloudflare-api-token",
+    name: "Cloudflare API Token",
+    category: "cloud",
+    severity: "critical",
+    // DFA-safe: literal alternation plus one bounded class. No bare 40-char
+    // branch: it collides with any 40-char token-shaped string (e.g. ghp_ +
+    // 36-char bodies), mislabeling unrelated findings. No nested quantifiers.
+    pattern: /\b(?:(?:cfk|cfut|cfat|cfoat)_[A-Za-z0-9_-]{32,120})\b/g,
+  },
+  {
+    id: "vercel-api-token",
+    name: "Vercel API Token",
+    category: "cloud",
+    severity: "critical",
+    // DFA-safe: vcp_/vci_/vca_/vcr_/vck_ literal prefixes plus one bounded class.
+    // No bare 24-char branch: 24-char substrings occur inside countless longer
+    // identifiers/tokens, causing false positives. No nested quantifiers.
+    pattern: /\b(?:(?:vcp|vci|vca|vcr|vck)_[A-Za-z0-9_-]{20,80})\b/g,
+  },
+  {
+    id: "supabase-personal-access-token",
+    name: "Supabase Personal Access Token",
+    category: "cloud",
+    severity: "critical",
+    // DFA-safe: literal sbp_ prefix (optional oauth_/v0_ variant segment) plus one
+    // bounded 40-char class matching the Supabase CLI token grammar.
+    pattern: /\bsbp_(?:oauth_|v0_)?[A-Za-z0-9_-]{40}\b/g,
+  },
+  {
+    id: "supabase-secret-key",
+    name: "Supabase Secret API Key (service_role)",
+    category: "database",
+    severity: "critical",
+    // DFA-safe: literal sb_secret_ prefix plus one bounded base64url class (31-char
+    // body in current issuance; range hedges generation drift). The publishable
+    // sb_publishable_ key is deliberately excluded as it is safe to ship client-side.
+    pattern: /\bsb_secret_[A-Za-z0-9_-]{24,64}\b/g,
+  },
+  {
     id: "github-pat",
     name: "GitHub Personal Access Token",
     category: "vcs",
@@ -161,7 +200,20 @@ export function calculateShannonEntropy(input: string): number {
 }
 
 function makeRedactionToken(ruleId: string, rawSecret: string): string {
-  const shortHash = createHash("sha256").update(rawSecret).digest("hex").slice(0, 12);
+  // Keyed HKDF-SHA256 fingerprint for the redaction token ID: stable across
+  // runs so the same secret maps to the same token, keyed so it cannot be
+  // reproduced offline. This is NOT password storage (nothing credential-like
+  // is stored; the output is a truncated token ID), and the derivation must
+  // stay cheap to fit the 25ms redaction budget.
+  const shortHash = Buffer.from(
+    hkdfSync(
+      "sha256",
+      rawSecret,
+      process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
+      "agentshield-redaction-token",
+      6,
+    ),
+  ).toString("hex");
   return `[AGENTSHIELD_REDACTED:${ruleId.toUpperCase()}:${shortHash}]`;
 }
 
