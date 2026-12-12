@@ -114,11 +114,21 @@ export class SkillSecurityScanner {
   /** Parse simple YAML-ish frontmatter (`key: value` lines) from a skill file. */
   public parseFrontmatter(content: string): Record<string, string> {
     const out: Record<string, string> = {};
-    const match = content.match(/^---\n([\s\S]*?)\n---/);
-    if (!match?.[1]) return out;
-    for (const line of match[1].split("\n")) {
-      const m = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
-      if (m) out[m[1]] = m[2]!.trim();
+    // Line-based parse (no cross-line regex on uncontrolled input).
+    const lines = content.split("\n");
+    if (lines[0]?.trim() !== "---") return out;
+    const bodyLines: string[] = [];
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i]?.trim() === "---") break;
+      bodyLines.push(lines[i] as string);
+    }
+    for (const line of bodyLines) {
+      // indexOf-based "key: value" split (no regex on uncontrolled input).
+      const colon = line.indexOf(":");
+      if (colon <= 0) continue;
+      const key = line.slice(0, colon).trim();
+      if (!key || /\s/.test(key)) continue;
+      out[key] = line.slice(colon + 1).trim();
     }
     return out;
   }
@@ -173,8 +183,8 @@ export class SkillSecurityScanner {
     for (const perm of implied) {
       const declaredCovers =
         declared.includes(perm) ||
-        declared.some((d) => perm.startsWith(d.split(":")[0] + ":") && d.split(":").length === 1) ||
-        declared.includes(perm.split(":")[0]!);
+        declared.some((d) => perm.startsWith(`${d.split(":")[0]}:`) && d.split(":").length === 1) ||
+        declared.includes(perm.split(":")[0] ?? perm);
       if (!declaredCovers)
         add("skill-undeclared-permission", "high", `Content implies '${perm}' permission that is not declared in the manifest.`);
     }

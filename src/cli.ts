@@ -1749,8 +1749,9 @@ Direct verification link:
     const report = buildAuditReport(result);
     console.log(report.markdown);
     const reportIdx = args.indexOf("--report");
-    if (reportIdx !== -1 && args[reportIdx + 1]) {
-      writeFileSync(args[reportIdx + 1]!, report.markdown, "utf8");
+    const reportPath = reportIdx !== -1 ? args[reportIdx + 1] : undefined;
+    if (reportPath) {
+      writeFileSync(reportPath, report.markdown, "utf8");
     }
     process.exit(result.passed ? 0 : 1);
   } else {
