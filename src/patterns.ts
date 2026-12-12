@@ -53,6 +53,33 @@ export const BUILTIN_PATTERNS: SecretPattern[] = [
       /(?:aws_secret_access_key|aws_secret|secret_key|secret_access_key)\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})["']?/gi,
     description: "Amazon Web Services Secret Key",
   },
+  {
+    id: "cloudflare-api-token",
+    name: "Cloudflare API Token",
+    category: "cloud",
+    severity: "critical",
+    // DFA-safe: literal prefixes alternation plus one bounded character class per
+    // branch (no nested quantifiers). New scannable tokens carry a cfk_/cfut_/cfat_/
+    // cfoat_ prefix followed by a 40-char body plus checksum. The legacy branch is a
+    // bare 40-char token, with a negative lookahead excluding pure-hex strings so
+    // git SHA-1 hashes (40 hex chars) are not flagged.
+    regex:
+      /\b((?:cfk|cfut|cfat|cfoat)_[A-Za-z0-9_-]{32,120}|(?![0-9a-fA-F]{40}\b)[A-Za-z0-9_-]{40})\b/g,
+    description: "Cloudflare API Token or Global API Key (prefixed or legacy format)",
+  },
+  {
+    id: "vercel-api-token",
+    name: "Vercel API Token",
+    category: "cloud",
+    severity: "critical",
+    // DFA-safe: literal prefix alternation plus one bounded character class per
+    // branch. New tokens carry a vcp_/vci_/vca_/vcr_/vck_ prefix (personal, team,
+    // integration, app, and AI Gateway credentials); legacy personal/team tokens are
+    // a bare 24-character alphanumeric string, bounded by word boundaries so longer
+    // identifiers such as git SHAs and UUID segments never match.
+    regex: /\b((?:vcp|vci|vca|vcr|vck)_[A-Za-z0-9_-]{20,80}|[A-Za-z0-9]{24})\b/g,
+    description: "Vercel Personal, Team, Integration, or App Access Token",
+  },
 
   // 3. SaaS, Payments & Auth
   {
@@ -79,6 +106,28 @@ export const BUILTIN_PATTERNS: SecretPattern[] = [
     regex:
       /https:\/\/hooks\.slack\.com\/services\/(T[A-Z0-9]{8,12}\/B[A-Z0-9]{8,12}\/[A-Za-z0-9]{24})/g,
     description: "Slack Incoming Webhook URL",
+  },
+  {
+    id: "supabase-personal-access-token",
+    name: "Supabase Personal Access Token",
+    category: "saas",
+    severity: "critical",
+    // DFA-safe: literal sbp_ prefix (with optional oauth_/v0_ variant segment from
+    // the Supabase CLI grammar) plus a single bounded 40-char character class.
+    regex: /\b(sbp_(?:oauth_|v0_)?[A-Za-z0-9_-]{40})\b/g,
+    description: "Supabase Personal Access Token (Management API / CLI)",
+  },
+  {
+    id: "supabase-secret-key",
+    name: "Supabase Secret API Key (service_role)",
+    category: "saas",
+    severity: "critical",
+    // DFA-safe: literal sb_secret_ prefix plus a single bounded base64url class.
+    // Body is 31 chars in current issuance (22-char random segment, underscore,
+    // 8-char checksum); the range hedges documented generation drift. The
+    // publishable (sb_publishable_) key is deliberately excluded: it is safe to ship.
+    regex: /\b(sb_secret_[A-Za-z0-9_-]{24,64})\b/g,
+    description: "Supabase Secret API Key replacing the legacy service_role JWT key",
   },
   {
     id: "jwt-token",

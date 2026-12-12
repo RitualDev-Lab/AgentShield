@@ -86,6 +86,46 @@ export const CORE_SECRET_RULES: CoreSecretRule[] = [
     pattern: /\b(?:AKIA|ASIA|AIDA|AROA)[0-9A-Z]{16}\b/g,
   },
   {
+    id: "cloudflare-api-token",
+    name: "Cloudflare API Token",
+    category: "cloud",
+    severity: "critical",
+    // DFA-safe: prefixed branch is a literal alternation plus one bounded class;
+    // legacy bare 40-char branch excludes pure-hex strings via a bounded negative
+    // lookahead so git SHA-1 hashes are not flagged. No nested quantifiers.
+    pattern:
+      /\b(?:(?:cfk|cfut|cfat|cfoat)_[A-Za-z0-9_-]{32,120}|(?![0-9a-fA-F]{40}\b)[A-Za-z0-9_-]{40})\b/g,
+  },
+  {
+    id: "vercel-api-token",
+    name: "Vercel API Token",
+    category: "cloud",
+    severity: "critical",
+    // DFA-safe: vcp_/vci_/vca_/vcr_/vck_ literal prefixes plus one bounded class;
+    // legacy bare tokens are exactly 24 alphanumeric chars between word boundaries,
+    // so git SHAs and UUID segments never match. No nested quantifiers.
+    pattern: /\b(?:(?:vcp|vci|vca|vcr|vck)_[A-Za-z0-9_-]{20,80}|[A-Za-z0-9]{24})\b/g,
+  },
+  {
+    id: "supabase-personal-access-token",
+    name: "Supabase Personal Access Token",
+    category: "cloud",
+    severity: "critical",
+    // DFA-safe: literal sbp_ prefix (optional oauth_/v0_ variant segment) plus one
+    // bounded 40-char class matching the Supabase CLI token grammar.
+    pattern: /\bsbp_(?:oauth_|v0_)?[A-Za-z0-9_-]{40}\b/g,
+  },
+  {
+    id: "supabase-secret-key",
+    name: "Supabase Secret API Key (service_role)",
+    category: "database",
+    severity: "critical",
+    // DFA-safe: literal sb_secret_ prefix plus one bounded base64url class (31-char
+    // body in current issuance; range hedges generation drift). The publishable
+    // sb_publishable_ key is deliberately excluded as it is safe to ship client-side.
+    pattern: /\bsb_secret_[A-Za-z0-9_-]{24,64}\b/g,
+  },
+  {
     id: "github-pat",
     name: "GitHub Personal Access Token",
     category: "vcs",

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
+import { redactText } from "../src/core-redactor.js";
 import { AgentShieldEngine } from "../src/engine.js";
 import { calculateShannonEntropy } from "../src/entropy.js";
 
@@ -115,5 +116,74 @@ describe("AgentShield Detection & Redaction Engine", () => {
     assert.strictEqual(resB.hasSecrets, true);
     // Redaction tokens must be completely distinct because hashes are 16 hex characters
     assert.notStrictEqual(resA.findings[0].redacted, resB.findings[0].redacted);
+  });
+
+  // Synthetic bodies are assembled at runtime (fragments + repeat/slice) so no
+  // contiguous secret-shaped literal ever lands in the repository.
+  const bodyOf = (fragment: string, length: number): string =>
+    fragment.repeat(Math.ceil(length / fragment.length)).slice(0, length);
+
+  test("detects and redacts Cloudflare API tokens (prefixed and legacy formats)", () => {
+    const prefixed = ["cfut_", bodyOf("Ab3dEf7H", 48)].join("");
+    const legacy = bodyOf("Ab3dEf7HxY9", 40);
+    for (const sampleToken of [prefixed, legacy]) {
+      const text = `Authorization: Bearer ${sampleToken}`;
+      const result = engine.scanAndRedact(text);
+      assert.strictEqual(result.hasSecrets, true);
+      assert.ok(result.findings.some((f) => f.patternId === "cloudflare-api-token"));
+      assert.ok(!result.sanitizedText.includes(sampleToken));
+      assert.ok(!redactText(text).sanitizedText.includes(sampleToken));
+      assert.ok(redactText(text).findings.some((f) => f.ruleId === "cloudflare-api-token"));
+    }
+  });
+
+  test("detects and redacts Vercel API tokens (prefixed and legacy formats)", () => {
+    const prefixed = ["vcp_", bodyOf("Ab3dEf7H", 24)].join("");
+    const prefixedLong = ["vcp_", bodyOf("Ab3dEf7H_9", 56)].join("");
+    const legacy = bodyOf("Ab3dEf7H", 24);
+    for (const sampleToken of [prefixed, prefixedLong, legacy]) {
+      const text = `VERCEL_TOKEN=${sampleToken}`;
+      const result = engine.scanAndRedact(text);
+      assert.strictEqual(result.hasSecrets, true);
+      assert.ok(result.findings.some((f) => f.patternId === "vercel-api-token"));
+      assert.ok(!result.sanitizedText.includes(sampleToken));
+      assert.ok(!redactText(text).sanitizedText.includes(sampleToken));
+      assert.ok(redactText(text).findings.some((f) => f.ruleId === "vercel-api-token"));
+    }
+  });
+
+  test("detects and redacts Supabase sbp_ tokens and sb_secret_ service_role keys", () => {
+    const personalAccess = ["sbp_", bodyOf("0123456789abcdef", 40)].join("");
+    const personalAccessOAuth = ["sbp_", "oauth_", bodyOf("0123456789abcdef", 40)].join("");
+    const secretKey = ["sb_secret_", bodyOf("Ab3dEf7H_9kLmN2pQ", 31)].join("");
+    for (const sampleToken of [personalAccess, personalAccessOAuth]) {
+      const text = `SUPABASE_ACCESS_TOKEN=${sampleToken}`;
+      const result = engine.scanAndRedact(text);
+      assert.ok(result.findings.some((f) => f.patternId === "supabase-personal-access-token"));
+      assert.ok(!result.sanitizedText.includes(sampleToken));
+      assert.ok(!redactText(text).sanitizedText.includes(sampleToken));
+      assert.ok(
+        redactText(text).findings.some((f) => f.ruleId === "supabase-personal-access-token"),
+      );
+    }
+    const secretText = `SUPABASE_SERVICE_ROLE_KEY=${secretKey}`;
+    const secretResult = engine.scanAndRedact(secretText);
+    assert.ok(secretResult.findings.some((f) => f.patternId === "supabase-secret-key"));
+    assert.ok(!secretResult.sanitizedText.includes(secretKey));
+    assert.ok(!redactText(secretText).sanitizedText.includes(secretKey));
+    assert.ok(redactText(secretText).findings.some((f) => f.ruleId === "supabase-secret-key"));
+  });
+
+  test("ignores standard UUIDs and git SHAs (no false positives)", () => {
+    const gitSha = bodyOf("0123456789abcdef", 40);
+    const uuid = ["123e4567", "e89b", "12d3", "a456", "426614174000"].join("-");
+    const text = `commit ${gitSha} request_id ${uuid}`;
+    const result = engine.scanAndRedact(text);
+    assert.strictEqual(result.hasSecrets, false);
+    assert.strictEqual(result.totalFound, 0);
+    const coreResult = redactText(text);
+    assert.strictEqual(coreResult.hasSecrets, false);
+    assert.strictEqual(coreResult.totalFound, 0);
+    assert.strictEqual(coreResult.sanitizedText, text);
   });
 });
