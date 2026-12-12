@@ -257,13 +257,14 @@ export class AgentConfigSecurityScanner {
     if (baseline) {
       drift = this.detectDrift(this.fingerprint(files, now), baseline);
       const sensitive = drift.filter((d) => /allow|permission|hook|command|env|url/i.test(d.key));
-      if (sensitive.length > 0)
+      const firstDrift = sensitive[0];
+      if (firstDrift)
         findings.push({
           ruleId: "config-drift-sensitive-keys",
           severity: "high",
           agent: "generic",
           file: "(baseline)",
-          message: `${sensitive.length} sensitive config key(s) drifted from baseline (e.g. ${sensitive[0]!.file}:${sensitive[0]!.key} ${sensitive[0]!.change}).`,
+          message: `${sensitive.length} sensitive config key(s) drifted from baseline (e.g. ${firstDrift.file}:${firstDrift.key} ${firstDrift.change}).`,
         });
     }
 

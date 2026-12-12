@@ -169,7 +169,9 @@ describe("Phase 4.16 Dependency and Package Security", () => {
     assert.strictEqual(rules.includes("typosquat-suspect"), true);
     assert.strictEqual(rules.includes("unpinned-version"), true);
     assert.strictEqual(rules.includes("suspicious-install-script"), true);
-    assert.strictEqual(report.packageRisk[0]!.risk >= report.packageRisk[2]!.risk, true);
+    const risk0 = report.packageRisk[0]?.risk ?? 0;
+    const risk2 = report.packageRisk[2]?.risk ?? 0;
+    assert.strictEqual(risk0 >= risk2, true);
     assert.match(scanner.formatReport(report), /Dependency scan:/);
 
     const sbom = scanner.generateSbom(deps, { name: "my-app", version: "1.0.0" });

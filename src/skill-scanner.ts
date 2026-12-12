@@ -118,7 +118,7 @@ export class SkillSecurityScanner {
     if (!match?.[1]) return out;
     for (const line of match[1].split("\n")) {
       const m = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
-      if (m) out[m[1]] = m[2]!.trim();
+      if (m?.[1]) out[m[1]] = (m[2] ?? "").trim();
     }
     return out;
   }
@@ -173,8 +173,8 @@ export class SkillSecurityScanner {
     for (const perm of implied) {
       const declaredCovers =
         declared.includes(perm) ||
-        declared.some((d) => perm.startsWith(d.split(":")[0] + ":") && d.split(":").length === 1) ||
-        declared.includes(perm.split(":")[0]!);
+        declared.some((d) => perm.startsWith(`${d.split(":")[0]}:`) && d.split(":").length === 1) ||
+        declared.includes(perm.split(":")[0] ?? perm);
       if (!declaredCovers)
         add("skill-undeclared-permission", "high", `Content implies '${perm}' permission that is not declared in the manifest.`);
     }
