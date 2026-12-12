@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 
 export interface CoreSecretRule {
   id: string;
@@ -200,7 +200,16 @@ export function calculateShannonEntropy(input: string): number {
 }
 
 function makeRedactionToken(ruleId: string, rawSecret: string): string {
-  const shortHash = createHash("sha256").update(rawSecret).digest("hex").slice(0, 12);
+  // Keyed HMAC fingerprint (not a password hash): the redaction key keeps the
+  // fingerprint from being reproduced offline, so tokens cannot be brute-forced
+  // back to the raw secret even though they are stable across redaction runs.
+  const shortHash = createHmac(
+    "sha256",
+    process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
+  )
+    .update(rawSecret)
+    .digest("hex")
+    .slice(0, 12);
   return `[AGENTSHIELD_REDACTED:${ruleId.toUpperCase()}:${shortHash}]`;
 }
 

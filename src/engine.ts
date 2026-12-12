@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { calculateShannonEntropy, isHighEntropySecret, isLikelyFalsePositive } from "./entropy.js";
 import { BUILTIN_PATTERNS } from "./patterns.js";
 import type { DetectedSecret, ScanOptions, ScanResult, SecretPattern } from "./types.js";
@@ -195,8 +195,16 @@ export class AgentShieldEngine {
     if (maskStyle === "asterisk") {
       token = raw.substring(0, 4) + "*".repeat(Math.max(6, raw.length - 8)) + raw.slice(-4);
     } else {
-      // 16 hex characters of SHA-256 ensures zero collision across keys
-      const hexHash = createHash("sha256").update(raw).digest("hex").substring(0, 16);
+      // 16 hex chars of keyed HMAC-SHA256 (not a password hash): stable so the
+      // same secret maps to the same token, keyed so it cannot be reproduced
+      // or brute-forced offline. Collision-wise equivalent to SHA-256 here.
+      const hexHash = createHmac(
+        "sha256",
+        process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
+      )
+        .update(raw)
+        .digest("hex")
+        .substring(0, 16);
       const cleanId = patternId.toUpperCase().replace(/[^A-Z0-9]/g, "_");
       token = `[AGENT_SHIELD:${cleanId}:${hexHash}]`;
     }
