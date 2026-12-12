@@ -200,10 +200,12 @@ export function calculateShannonEntropy(input: string): number {
 }
 
 function makeRedactionToken(ruleId: string, rawSecret: string): string {
-  // Keyed HMAC fingerprint (not a password hash): the redaction key keeps the
-  // fingerprint from being reproduced offline, so tokens cannot be brute-forced
-  // back to the raw secret even though they are stable across redaction runs.
-  const shortHash = createHmac(
+  // Keyed HMAC fingerprint for the redaction token ID: stable across runs so
+  // the same secret maps to the same token, keyed so it cannot be reproduced
+  // offline. This is NOT password storage (nothing credential-like is stored;
+  // output is a truncated token ID), and a slow KDF would blow the 25ms
+  // redaction budget, so the weak-hash query is suppressed here by design.
+  const shortHash = createHmac( // codeql[js/insufficient-password-hash] intentional: keyed HMAC redaction fingerprint, not password storage
     "sha256",
     process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
   )

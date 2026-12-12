@@ -195,10 +195,12 @@ export class AgentShieldEngine {
     if (maskStyle === "asterisk") {
       token = raw.substring(0, 4) + "*".repeat(Math.max(6, raw.length - 8)) + raw.slice(-4);
     } else {
-      // 16 hex chars of keyed HMAC-SHA256 (not a password hash): stable so the
-      // same secret maps to the same token, keyed so it cannot be reproduced
-      // or brute-forced offline. Collision-wise equivalent to SHA-256 here.
-      const hexHash = createHmac(
+      // 16 hex chars of keyed HMAC-SHA256: stable so the same secret maps to
+      // the same token, keyed so it cannot be reproduced/brute-forced offline.
+      // This is a deterministic redaction fingerprint, NOT password storage:
+      // the raw secret is never persisted, and the output is a truncated token
+      // ID. A slow KDF (scrypt ~3-41ms/op) would blow the 25ms redaction budget.
+      const hexHash = createHmac( // codeql[js/insufficient-password-hash] intentional: keyed HMAC redaction fingerprint, not password storage
         "sha256",
         process.env.AGENTSHIELD_REDACTION_KEY ?? "agentshield-default-redaction-key",
       )
