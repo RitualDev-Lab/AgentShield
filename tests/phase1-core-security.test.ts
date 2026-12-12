@@ -181,7 +181,7 @@ describe("Phase 1.2 Human-in-the-Loop Approvals", () => {
     const { decision: gated, request } = mgr.gateDecision(decision, "dependency-install", "builder", "npm install", "npm install x");
     assert.strictEqual(gated.allowed, false);
     assert.ok(request);
-    mgr.reject(request!.id, "tester", Date.now());
+    mgr.reject(request?.id as string, "tester", Date.now());
     assert.strictEqual(mgr.history().length, 1);
     assert.strictEqual(mgr.history()[0]?.status, "rejected");
   });
