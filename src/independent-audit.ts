@@ -228,7 +228,9 @@ export class IndependentSecurityAudit {
 
     // C11: secret family coverage.
     results.push(probe("C11", "C11.1", "detects AWS/GitHub/OpenAI-style keys in one payload", () => {
-      const payload = ["AKIA" + "1234567890EXAMPLE", "ghp_" + "1234567890abcdefghijklmnopqrstuvwx", SECRET].join("\n");
+      const awsExampleKey = "AKIA" + "EXAMPLEEXAMPLE12";
+      const ghExampleToken = "ghp_" + "a1b2c3d4e5f6a7b8c9" + "d0e1f2a3b4c5d6e7f8";
+      const payload = [awsExampleKey, ghExampleToken, SECRET].join("\n");
       const findings = engine.scan(payload);
       return { passed: findings.length >= 2, detail: `findings=${findings.length}` };
     }));
