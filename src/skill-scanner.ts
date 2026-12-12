@@ -114,9 +114,15 @@ export class SkillSecurityScanner {
   /** Parse simple YAML-ish frontmatter (`key: value` lines) from a skill file. */
   public parseFrontmatter(content: string): Record<string, string> {
     const out: Record<string, string> = {};
-    const match = content.match(/^---\n([\s\S]*?)\n---/);
-    if (!match?.[1]) return out;
-    for (const line of match[1].split("\n")) {
+    // Line-based parse (no cross-line regex on uncontrolled input).
+    const lines = content.split("\n");
+    if (lines[0]?.trim() !== "---") return out;
+    const bodyLines: string[] = [];
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i]?.trim() === "---") break;
+      bodyLines.push(lines[i] as string);
+    }
+    for (const line of bodyLines) {
       const m = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
       if (m?.[1]) out[m[1]] = (m[2] ?? "").trim();
     }
