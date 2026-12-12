@@ -58,26 +58,27 @@ export const BUILTIN_PATTERNS: SecretPattern[] = [
     name: "Cloudflare API Token",
     category: "cloud",
     severity: "critical",
-    // DFA-safe: literal prefixes alternation plus one bounded character class per
-    // branch (no nested quantifiers). New scannable tokens carry a cfk_/cfut_/cfat_/
-    // cfoat_ prefix followed by a 40-char body plus checksum. The legacy branch is a
-    // bare 40-char token, with a negative lookahead excluding pure-hex strings so
-    // git SHA-1 hashes (40 hex chars) are not flagged.
-    regex:
-      /\b((?:cfk|cfut|cfat|cfoat)_[A-Za-z0-9_-]{32,120}|(?![0-9a-fA-F]{40}\b)[A-Za-z0-9_-]{40})\b/g,
-    description: "Cloudflare API Token or Global API Key (prefixed or legacy format)",
+    // DFA-safe: literal prefix alternation plus one bounded character class (no
+    // nested quantifiers). Scannable tokens carry a cfk_/cfut_/cfat_/cfoat_ prefix
+    // followed by a 40-char body plus checksum. NOTE: a bare 40-char branch was
+    // considered for legacy Global API Keys but dropped — it collides with any
+    // 40-char token-shaped string (e.g. ghp_ + 36-char bodies = 40 chars), causing
+    // mislabeled findings and false positives on git SHAs and similar identifiers.
+    regex: /\b((?:cfk|cfut|cfat|cfoat)_[A-Za-z0-9_-]{32,120})\b/g,
+    description: "Cloudflare API Token (prefixed cfk_/cfut_/cfat_/cfoat_ formats)",
   },
   {
     id: "vercel-api-token",
     name: "Vercel API Token",
     category: "cloud",
     severity: "critical",
-    // DFA-safe: literal prefix alternation plus one bounded character class per
-    // branch. New tokens carry a vcp_/vci_/vca_/vcr_/vck_ prefix (personal, team,
-    // integration, app, and AI Gateway credentials); legacy personal/team tokens are
-    // a bare 24-character alphanumeric string, bounded by word boundaries so longer
-    // identifiers such as git SHAs and UUID segments never match.
-    regex: /\b((?:vcp|vci|vca|vcr|vck)_[A-Za-z0-9_-]{20,80}|[A-Za-z0-9]{24})\b/g,
+    // DFA-safe: literal prefix alternation plus one bounded character class.
+    // Tokens carry a vcp_/vci_/vca_/vcr_/vck_ prefix (personal, team, integration,
+    // app, and AI Gateway credentials). NOTE: a bare 24-char alphanumeric branch
+    // was considered for legacy tokens but dropped — 24-char substrings occur
+    // inside countless longer identifiers and tokens, causing false positives and
+    // mislabeled findings on unrelated credential shapes.
+    regex: /\b((?:vcp|vci|vca|vcr|vck)_[A-Za-z0-9_-]{20,80})\b/g,
     description: "Vercel Personal, Team, Integration, or App Access Token",
   },
 

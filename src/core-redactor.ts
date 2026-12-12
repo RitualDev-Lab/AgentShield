@@ -90,21 +90,20 @@ export const CORE_SECRET_RULES: CoreSecretRule[] = [
     name: "Cloudflare API Token",
     category: "cloud",
     severity: "critical",
-    // DFA-safe: prefixed branch is a literal alternation plus one bounded class;
-    // legacy bare 40-char branch excludes pure-hex strings via a bounded negative
-    // lookahead so git SHA-1 hashes are not flagged. No nested quantifiers.
-    pattern:
-      /\b(?:(?:cfk|cfut|cfat|cfoat)_[A-Za-z0-9_-]{32,120}|(?![0-9a-fA-F]{40}\b)[A-Za-z0-9_-]{40})\b/g,
+    // DFA-safe: literal alternation plus one bounded class. No bare 40-char
+    // branch: it collides with any 40-char token-shaped string (e.g. ghp_ +
+    // 36-char bodies), mislabeling unrelated findings. No nested quantifiers.
+    pattern: /\b(?:(?:cfk|cfut|cfat|cfoat)_[A-Za-z0-9_-]{32,120})\b/g,
   },
   {
     id: "vercel-api-token",
     name: "Vercel API Token",
     category: "cloud",
     severity: "critical",
-    // DFA-safe: vcp_/vci_/vca_/vcr_/vck_ literal prefixes plus one bounded class;
-    // legacy bare tokens are exactly 24 alphanumeric chars between word boundaries,
-    // so git SHAs and UUID segments never match. No nested quantifiers.
-    pattern: /\b(?:(?:vcp|vci|vca|vcr|vck)_[A-Za-z0-9_-]{20,80}|[A-Za-z0-9]{24})\b/g,
+    // DFA-safe: vcp_/vci_/vca_/vcr_/vck_ literal prefixes plus one bounded class.
+    // No bare 24-char branch: 24-char substrings occur inside countless longer
+    // identifiers/tokens, causing false positives. No nested quantifiers.
+    pattern: /\b(?:(?:vcp|vci|vca|vcr|vck)_[A-Za-z0-9_-]{20,80})\b/g,
   },
   {
     id: "supabase-personal-access-token",

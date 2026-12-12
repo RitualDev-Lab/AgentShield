@@ -123,10 +123,12 @@ describe("AgentShield Detection & Redaction Engine", () => {
   const bodyOf = (fragment: string, length: number): string =>
     fragment.repeat(Math.ceil(length / fragment.length)).slice(0, length);
 
-  test("detects and redacts Cloudflare API tokens (prefixed and legacy formats)", () => {
+  test("detects and redacts Cloudflare API tokens (prefixed formats)", () => {
+    // Bare 40-char bodies are intentionally NOT flagged as Cloudflare: such a
+    // branch collides with every other 40-char token shape (e.g. ghp_ + 36).
     const prefixed = ["cfut_", bodyOf("Ab3dEf7H", 48)].join("");
-    const legacy = bodyOf("Ab3dEf7HxY9", 40);
-    for (const sampleToken of [prefixed, legacy]) {
+    const prefixedLong = ["cfk_", bodyOf("Ab3dEf7HxY9", 40)].join("");
+    for (const sampleToken of [prefixed, prefixedLong]) {
       const text = `Authorization: Bearer ${sampleToken}`;
       const result = engine.scanAndRedact(text);
       assert.strictEqual(result.hasSecrets, true);
@@ -137,11 +139,12 @@ describe("AgentShield Detection & Redaction Engine", () => {
     }
   });
 
-  test("detects and redacts Vercel API tokens (prefixed and legacy formats)", () => {
+  test("detects and redacts Vercel API tokens (prefixed formats)", () => {
+    // Bare 24-char bodies are intentionally NOT flagged as Vercel: 24-char
+    // substrings occur inside countless longer identifiers and tokens.
     const prefixed = ["vcp_", bodyOf("Ab3dEf7H", 24)].join("");
     const prefixedLong = ["vcp_", bodyOf("Ab3dEf7H_9", 56)].join("");
-    const legacy = bodyOf("Ab3dEf7H", 24);
-    for (const sampleToken of [prefixed, prefixedLong, legacy]) {
+    for (const sampleToken of [prefixed, prefixedLong]) {
       const text = `VERCEL_TOKEN=${sampleToken}`;
       const result = engine.scanAndRedact(text);
       assert.strictEqual(result.hasSecrets, true);
