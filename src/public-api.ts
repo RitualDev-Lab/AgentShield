@@ -19,7 +19,7 @@
  * No sockets are opened here.
  */
 
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { SiemEvent } from "./siem.js";
 import { EnterpriseWebhookStreamer, type WebhookSubscription } from "./enterprise-sso.js";
 import { redactText } from "./core-redactor.js";
@@ -32,7 +32,7 @@ export type ApiScope = "scan" | "audit:read" | "policies:read" | "approvals:read
 
 export interface ApiKeyRecord {
   keyId: string;
-  /** sha256 hex of the raw key (raw key shown once at issuance). */
+  /** scrypt "salt:hash" hex of the raw key (raw key shown once at issuance). */
   keyHash: string;
   scopes: ApiScope[];
   orgId?: string;
@@ -68,14 +68,26 @@ export const SDK_COMPATIBILITY: Record<string, { apiVersions: string[]; minServe
   rust: { apiVersions: ["v1"], minServerVersion: "0.2.0" },
 };
 
+// API keys are high-entropy random tokens, but stored hashes still use
+// scrypt with a per-key salt (CodeQL js/insufficient-password-hash):
+// a leaked key table cannot be brute-forced with a fast hash.
+const SCRYPT_OPTS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+
 function hashKey(raw: string): string {
-  return createHash("sha256").update(raw).digest("hex");
+  const salt = randomBytes(16);
+  const derived = scryptSync(raw, salt, 32, SCRYPT_OPTS);
+  return `${salt.toString("hex")}:${derived.toString("hex")}`;
 }
 
-function hashEqual(a: string, b: string): boolean {
-  const ba = Buffer.from(a, "utf8");
-  const bb = Buffer.from(b, "utf8");
-  return ba.length === bb.length && timingSafeEqual(ba, bb);
+/** Recompute the scrypt hash of `raw` under the stored salt; timing-safe. */
+function verifyKeyHash(stored: string, raw: string): boolean {
+  const sep = stored.indexOf(":");
+  if (sep <= 0) return false;
+  const salt = Buffer.from(stored.slice(0, sep), "hex");
+  const expected = Buffer.from(stored.slice(sep + 1), "hex");
+  if (salt.length === 0 || expected.length === 0) return false;
+  const derived = scryptSync(raw, salt, expected.length, SCRYPT_OPTS);
+  return derived.length === expected.length && timingSafeEqual(derived, expected);
 }
 
 export interface PublicApiDeps {
@@ -89,7 +101,6 @@ export interface PublicApiDeps {
 
 export class PublicApi {
   private keys = new Map<string, ApiKeyRecord>(); // keyId -> record
-  private keysByHash = new Map<string, ApiKeyRecord>();
   private buckets = new Map<string, RateBucket>(); // keyId -> bucket
   private subscriptions = new Map<string, WebhookSubscription>();
   private engine: AgentShieldEngine;
@@ -123,7 +134,6 @@ export class PublicApi {
       rateLimit: opts.rateLimit ?? { requestsPerMinute: 120, burst: 20 },
     };
     this.keys.set(record.keyId, record);
-    this.keysByHash.set(record.keyHash, record);
     this.buckets.set(record.keyId, { tokens: record.rateLimit.burst, lastRefillAt: record.createdAt });
     return { keyId: record.keyId, apiKey: raw, record };
   }
@@ -139,9 +149,14 @@ export class PublicApi {
     const auth = headers.authorization ?? headers.Authorization ?? "";
     const raw = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length).trim() : "";
     if (!raw) return null;
-    const record = this.keysByHash.get(hashKey(raw));
-    if (!record || record.revoked || !hashEqual(record.keyHash, hashKey(raw))) return null;
-    return record;
+    // Salted scrypt hashes cannot be looked up by hash; verify against
+    // each non-revoked record (key counts are small; verification is
+    // timing-safe per record).
+    for (const record of this.keys.values()) {
+      if (record.revoked) continue;
+      if (verifyKeyHash(record.keyHash, raw)) return record;
+    }
+    return null;
   }
 
   private requireScope(record: ApiKeyRecord, scope: ApiScope): boolean {
