@@ -16,3 +16,6 @@ __pycache__/
 *.egg-info/
 sdks/rust/target/
 
+
+# Phase 2: license signing material (never commit)
+.licenses/

@@ -27,6 +27,7 @@ import { AgentShieldEngine } from "./engine.js";
 import type { AuditSystem } from "./audit-system.js";
 import type { EnterpriseApprovalManager } from "./enterprise-approvals.js";
 import type { PolicyManager } from "./policy-management.js";
+import { assertLicensed, resolveLicenseKey, type LicenseClaims } from "./enterprise-license.js";
 
 export type ApiScope = "scan" | "audit:read" | "policies:read" | "approvals:read" | "admin";
 
@@ -97,6 +98,13 @@ export interface PublicApiDeps {
   approvals?: EnterpriseApprovalManager;
   webhooks?: EnterpriseWebhookStreamer;
   now?: () => number;
+  /**
+   * Enterprise license key (Phase 2). When supplied — or when
+   * AGENTSHIELD_LICENSE_KEY is set — it must verify. Local embedding
+   * without license material runs unlicensed (OSS trial).
+   */
+  licenseKey?: string;
+  licensePublicKeyDerB64?: string;
 }
 
 export class PublicApi {
@@ -106,7 +114,18 @@ export class PublicApi {
   private engine: AgentShieldEngine;
   private webhookStreamer: EnterpriseWebhookStreamer;
 
+  /** Verified license claims when licensed; null in unlicensed embedding. */
+  public readonly license: LicenseClaims | null;
+
   constructor(private deps: PublicApiDeps = {}) {
+    // Phase 2 license gate: supplied-but-invalid keys fail closed.
+    const suppliedKey = resolveLicenseKey(deps.licenseKey);
+    this.license = suppliedKey
+      ? assertLicensed("publicApi", {
+          licenseKey: suppliedKey,
+          publicKeyDerB64: deps.licensePublicKeyDerB64,
+        })
+      : null;
     this.engine = deps.engine ?? new AgentShieldEngine();
     this.webhookStreamer = deps.webhooks ?? new EnterpriseWebhookStreamer();
   }

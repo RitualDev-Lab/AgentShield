@@ -16,6 +16,7 @@ import {
   extractOrCreateRequestId,
 } from "./observability/otel.js";
 import type { RemotePolicyPayload } from "./remote-policy.js";
+import { assertLicensed, resolveLicenseKey, type LicenseClaims } from "./enterprise-license.js";
 import { SiemExporter } from "./siem.js";
 import { VaultInjector } from "./vault.js";
 
@@ -56,6 +57,14 @@ export interface ControlPlaneServerOptions {
   samlAudience?: string;
   otelTracesEndpoint?: string;
   dependencyChecks?: Array<{ name: string; check: () => Promise<boolean> }>;
+  /**
+   * Enterprise license key (Phase 2). When supplied — or when
+   * AGENTSHIELD_LICENSE_KEY is set, or NODE_ENV=production — the server
+   * requires a valid license. Local development without any license
+   * material runs as an unlicensed trial (never in production).
+   */
+  licenseKey?: string;
+  licensePublicKeyDerB64?: string;
 }
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024; // 1 MiB
@@ -121,9 +130,25 @@ export class ControlPlaneServer {
   public readonly metrics: PrometheusMetrics;
   public readonly otelExporter: OtlpHttpExporter;
   private readonly dependencyChecks: Array<{ name: string; check: () => Promise<boolean> }>;
+  /** Verified license claims when licensed; null in unlicensed dev trial. */
+  public readonly license: LicenseClaims | null;
 
   constructor(options: ControlPlaneServerOptions = {}) {
     const isProduction = process.env.NODE_ENV === "production";
+
+    // Phase 2 license gate: fail closed when license material is supplied
+    // but invalid, and always in production. Plain local dev construction
+    // (no license anywhere) remains available as an unlicensed trial so
+    // the existing test suite and OSS usage are unaffected.
+    const suppliedKey = resolveLicenseKey(options.licenseKey);
+    if (suppliedKey || isProduction) {
+      this.license = assertLicensed("server", {
+        licenseKey: suppliedKey || undefined,
+        publicKeyDerB64: options.licensePublicKeyDerB64,
+      });
+    } else {
+      this.license = null;
+    }
     this.port = options.port !== undefined ? options.port : 3000;
     this.host = options.host || "127.0.0.1";
 
