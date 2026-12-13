@@ -49,7 +49,7 @@ export function saveCredentials(creds: RemotePolicyCredentials): void {
   const payload: RemotePolicyCredentials = {
     orgId: creds.orgId,
     token: creds.token,
-    endpoint: creds.endpoint || "https://api.agentshield.ritualdev.in",
+    endpoint: creds.endpoint || "https://shield.ritualdev.in",
     lastLogin: new Date().toISOString(),
   };
   writeFileSync(CREDENTIALS_FILE, JSON.stringify(payload, null, 2), {
@@ -71,7 +71,7 @@ export function loadCredentials(): RemotePolicyCredentials | null {
     return {
       orgId: envOrg,
       token: envToken,
-      endpoint: envEndpoint || "https://api.agentshield.ritualdev.in",
+      endpoint: envEndpoint || "https://shield.ritualdev.in",
     };
   }
 
@@ -170,7 +170,7 @@ export async function fetchRemotePolicy(
     return { policy: null, isCached: false };
   }
 
-  const endpoint = (activeCreds.endpoint || "https://api.agentshield.ritualdev.in").replace(
+  const endpoint = (activeCreds.endpoint || "https://shield.ritualdev.in").replace(
     /\/$/,
     "",
   );
