@@ -65,7 +65,7 @@ Enterprise Team Fleet & Remote Policy:
   npx @ritualdev-lab/agentshield policy sync                      Fetch and synchronize remote enterprise security policy
   npx @ritualdev-lab/agentshield server [--port <number>]         Run local/self-hosted SaaS Control Plane server MVP (Enterprise license required)
   npx @ritualdev-lab/agentshield license status                    Show AgentShield Enterprise license plan, seats & expiry
-  npx @ritualdev-lab/agentshield report [--compliance soc2]       Generate verifiable SOC 2 / ISO 27001 audit PDF & HTML
+  npx @ritualdev-lab/agentshield report [--markdown|--compliance soc2] Generate shareable Markdown or SOC 2 / ISO 27001 audit PDF & HTML
   npx @ritualdev-lab/agentshield attestation [--org <name>]       Generate cryptographic SOC 2 / ISO 27001 bundle
 
 Experimental Labs & Enterprise Controls (--labs / --experimental):
@@ -334,8 +334,18 @@ async function main() {
       else if (outPath.endsWith(".json")) format = "json";
       else if (outPath.endsWith(".md")) format = "markdown";
       else format = "html";
+    } else if (args.includes("--markdown")) {
+      format = "markdown";
+    } else if (args.includes("--json")) {
+      format = "json";
     } else {
       outPath = `./agentshield-${frameworkArg}-audit.html`;
+    }
+
+    if (args.includes("--markdown")) {
+      format = "markdown";
+    } else if (args.includes("--json")) {
+      format = "json";
     }
 
     const formatIdx = args.indexOf("--format");

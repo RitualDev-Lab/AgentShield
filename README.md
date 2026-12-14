@@ -12,15 +12,18 @@ Zero runtime dependencies. Local-first with no built-in outbound telemetry by de
 ### Try it in 10 seconds (no install, no account)
 
 ```bash
-npx @ritualdev-lab/agentshield demo
-```
+# 1. Zero-install CLI (npx -y)
+npx -y @ritualdev-lab/agentshield demo
+npx -y @ritualdev-lab/agentshield scan .
+npx -y @ritualdev-lab/agentshield report --markdown
 
-```text
-$ npx @ritualdev-lab/agentshield exec "cat .env && printenv"
-[AgentShield] BLOCKED: Direct credential file read & environment dump (.env / printenv)
+# 2. Global CLI install (npm install -g)
+npm install -g @ritualdev-lab/agentshield
+agentshield doctor
 
-$ node print-config.js | npx @ritualdev-lab/agentshield stream
-{"db":"[AGENT_SHIELD:DATABASE_URL:9f3a12]","token":"[AGENT_SHIELD:GITHUB_TOKEN:4c8e19]"}
+# 3. Library / SDK import (Node.js / TypeScript)
+npm install @ritualdev-lab/agentshield
+# import { AgentShieldEngine } from "@ritualdev-lab/agentshield";
 ```
 
 <p align="center">
