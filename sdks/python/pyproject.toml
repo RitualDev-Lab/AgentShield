@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentshield-defense"
-version = "0.2.4"
+version = "0.2.5"
 description = "Secret scanner, surrogate redactor & command sandbox SDK for Python AI agents (LangGraph, CrewAI)."
 readme = "README.md"
 requires-python = ">=3.9"
