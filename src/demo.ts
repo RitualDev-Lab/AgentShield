@@ -86,12 +86,16 @@ export function runAgentShieldDemo(options: { silent?: boolean } = {}): DemoRunR
       `    Frameworks:  ${frameworks.map((f) => f.toUpperCase()).join(", ")} (${compliance.assessedControlsSummary.totalAssessedPassed}/${compliance.summary.totalAssessed} technical controls verified)`,
     );
     console.log(
-      "    Export PDF:  npx @ritualdev-lab/agentshield report --compliance soc2 --audit-pdf ./audit.pdf",
+      "    Shareable Markdown report: npx -y @ritualdev-lab/agentshield report --markdown > agentshield-report.md",
+    );
+    console.log(
+      "    Export PDF:  npx -y @ritualdev-lab/agentshield report --compliance soc2 --audit-pdf ./audit.pdf",
     );
     console.log("\n────────────────────────────────────────────────────────────────");
-    console.log("⚡ Protect Cursor or Claude Code in 1 command:");
-    console.log("   npx @ritualdev-lab/agentshield init-cursor");
-    console.log("   npx @ritualdev-lab/agentshield init-claude");
+    console.log("🚀 Next Steps (copy & paste):");
+    console.log("   npx -y @ritualdev-lab/agentshield scan .");
+    console.log("   npx -y @ritualdev-lab/agentshield report --markdown");
+    console.log("   npx -y @ritualdev-lab/agentshield init-cursor  # or init-claude");
     console.log("🏢 Team Rollout / SOC 2 Audit Setup ($299-$999/team):");
     console.log("   https://ritualdev.in/pricing/  |  security@ritualdev.in");
     console.log("★  Star on GitHub: https://github.com/RitualDev-Lab/AgentShield\n");
