@@ -75,8 +75,8 @@ assert(
   'sdks/python/pyproject.toml license must be "MIT"',
 );
 assert(
-  pyProject.includes('"License :: OSI Approved :: MIT License"'),
-  "sdks/python/pyproject.toml must include MIT License classifier",
+  !pyProject.includes('"License :: OSI Approved :: MIT License"'),
+  "sdks/python/pyproject.toml must not mix PEP 639 license expression with License classifier",
 );
 assert(
   /^Repository = "https:\/\/github\.com\/RitualDev-Lab\/AgentShield"$/m.test(

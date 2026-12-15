@@ -29,6 +29,29 @@ jobs:
           curl -sSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
           chmod +x mcp-publisher
 
+      - name: Wait for npm package propagation
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync("server.json", "utf8"));
+            const npmPkg = (manifest.packages || []).find((p) => p.registryType === "npm");
+            if (!npmPkg) process.exit(0);
+            (async () => {
+              const url = `https://registry.npmjs.org/${encodeURIComponent(npmPkg.identifier)}/${npmPkg.version}`;
+              for (let i = 1; i <= 20; i++) {
+                const res = await fetch(url);
+                if (res.ok) {
+                  console.log(`npm package ${npmPkg.identifier}@${npmPkg.version} is live.`);
+                  return;
+                }
+                console.log(`Attempt ${i}/20: ${npmPkg.identifier}@${npmPkg.version} returned HTTP ${res.status}; waiting 15s...`);
+                await new Promise((r) => setTimeout(r, 15000));
+              }
+              throw new Error(`Timed out waiting for ${npmPkg.identifier}@${npmPkg.version} on npm.`);
+            })().catch((err) => { console.error(err); process.exit(1); });
+          '
+
       - name: Authenticate via GitHub OIDC
         run: ./mcp-publisher login github-oidc
 
