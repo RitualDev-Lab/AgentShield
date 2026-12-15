@@ -12,7 +12,7 @@ RUN pnpm run build
 RUN pnpm prune --prod
 
 # ─── Stage 2: Distroless Minimal Non-Root Runtime ──────────────────────
-FROM gcr.io/distroless/nodejs20-debian12:nonroot@sha256:a6dd456208a5482cc23ce75d5a9fa1eb0337c8651811e5f8f307bfeb15a51fb7 AS runtime
+FROM gcr.io/distroless/nodejs22-debian12:nonroot@sha256:13593b7570658e8477de39e2f4a1dd25db2f836d68a0ba771251572d23bb4f8e AS runtime
 
 LABEL maintainer="RitualDev Lab <team@ritualdev.com>"
 LABEL org.opencontainers.image.title="AgentShield"
