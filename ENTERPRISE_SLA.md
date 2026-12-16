@@ -18,6 +18,16 @@ This document defines guaranteed response times, availability targets, severity 
 
 ---
 
+## 1b. Plan-Scoped SLA Tiers
+
+| Tier | Pricing | Coverage & Intake | Guaranteed Response |
+| :--- | :--- | :--- | :--- |
+| **Free** | \$0/mo | GitHub Issues | Best-effort maintainer triage (no response SLA) |
+| **Team** | \$19–\$49/seat/mo | `support@ritualdev.in` (Cloudflare Email Routing on-call webhook intake) + Cloud Break-Glass Toggle | Business-day (Mon–Fri) **< 4h** P2, **< 1 business day** P3 |
+| **Enterprise** | Annual Contract MSA | `security@ritualdev.in` (24/7 P1 intake) + Private Slack Connect + Cloud Break-Glass | **24/7 < 1h P1** + signed **private patch SLA** + MSA service credits |
+
+---
+
 ## 2. Severity Classification & Response Time Guarantees
 
 All support tickets and security advisories dispatched by Customer are categorized according to the severity matrix below:
@@ -32,8 +42,9 @@ All support tickets and security advisories dispatched by Customer are categoriz
 
 ## 3. High Availability & Fail-Safe Architecture
 
-1. **Local-First / Customer VPC Uptime**:
-   - Because AgentShield and DBShield operate as **strictly local-first, air-gapped runtimes** without cloud vendor dependencies, engine availability is guaranteed to **99.95%** within customer Kubernetes and VM environments.
+1. **Local-First Execution & Break-Glass Fail-Safe**:
+   - AgentShield and DBShield run locally on workstations/VPCs without mandatory external control-plane uptime. Containerized HA Helm deployments under executed Enterprise MSAs carry a **99.95%** contracted uptime target.
+   - To ensure strict blocking never freezes engineering teams during a false positive, org admins can toggle **1-click Break-Glass Audit-Only Mode (1h / 4h / 24h)** in `ritualdev.in/cloud`, switching enrolled clients to log-and-alert on next policy sync while recording an immutable audit entry.
 2. **Safe-Fail Default**:
    - In the event of daemon memory exhaustion, segmentation fault, or unexpected container termination, subshell interception locks by default. Commands are safely blocked until the daemon self-heals, preventing unprotected fallback leaks.
 

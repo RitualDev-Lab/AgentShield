@@ -382,4 +382,60 @@ describe("Phase 1: Remote Team Config & Organization Tokens", () => {
       rmSync(mdmFile, { force: true });
     }
   });
+
+  it("switches enforcement to audit-only under active Break-Glass and bypasses command blocks while enforcing expired resets", async () => {
+    const activeBreakGlass: RemotePolicyPayload = {
+      policyVersion: "2026.4.0",
+      orgId: "acme-breakglass",
+      locked: true,
+      auditOnly: true,
+      enforcementMode: "audit-only",
+      deniedCommands: ["custom_danger_cmd"],
+      breakGlass: {
+        active: true,
+        durationHours: 4,
+        activatedBy: "cto@acme.io",
+        reason: "Monday false-positive unblock",
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      },
+      updatedAt: new Date().toISOString(),
+    };
+
+    const mergedActive = mergeRemotePolicyIntoConfig({}, activeBreakGlass);
+    assert.strictEqual(mergedActive.auditOnly, true);
+    assert.strictEqual(mergedActive.breakGlass?.active, true);
+
+    const { AgentStdioInterceptor } = await import("../src/interceptor.js");
+    const interceptor = new AgentStdioInterceptor(new AgentShieldEngine([]), process.cwd());
+    const bypassed = await interceptor.execute("custom_danger_cmd --flag", {
+      deniedCommands: mergedActive.deniedCommands,
+      auditOnly: mergedActive.auditOnly,
+      dryRunCommand: true,
+    });
+    assert.strictEqual(bypassed.isBlocked, false);
+    assert.strictEqual(bypassed.auditBypassed, true);
+
+    // Expired break-glass automatically restores strict blocking
+    const expiredMerged = mergeRemotePolicyIntoConfig(
+      { auditOnly: true },
+      {
+        ...activeBreakGlass,
+        auditOnly: false,
+        enforcementMode: "enforce",
+        breakGlass: {
+          ...activeBreakGlass.breakGlass!,
+          active: true,
+          expiresAt: new Date(Date.now() - 60_000).toISOString(),
+        },
+      },
+    );
+    assert.strictEqual(expiredMerged.auditOnly, false);
+
+    const enforced = await interceptor.execute("custom_danger_cmd --flag", {
+      deniedCommands: expiredMerged.deniedCommands,
+      auditOnly: expiredMerged.auditOnly,
+      dryRunCommand: true,
+    });
+    assert.strictEqual(enforced.isBlocked, true);
+  });
 });

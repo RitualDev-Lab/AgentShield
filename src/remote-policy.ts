@@ -13,11 +13,23 @@ export interface RemotePolicyCredentials {
   lastLogin?: string;
 }
 
+export interface RemoteBreakGlassState {
+  active: boolean;
+  durationHours?: number;
+  activatedBy?: string;
+  reason?: string;
+  activatedAt?: string;
+  expiresAt?: string;
+}
+
 export interface RemotePolicyPayload {
   policyVersion: string;
   orgId: string;
   name?: string;
   locked?: boolean;
+  auditOnly?: boolean;
+  enforcementMode?: "enforce" | "audit-only";
+  breakGlass?: RemoteBreakGlassState;
   allowlist?: string[];
   blockedPatterns?: PolicyCustomPattern[];
   deniedCommands?: string[];
@@ -566,9 +578,25 @@ export function mergeRemotePolicyIntoConfig(
     new Set([...(remotePolicy.deniedCommands || []), ...(localConfig?.deniedCommands || [])]),
   );
 
+  // 6. Break-Glass Audit-Only Override: strictly controlled by signed remote org policy
+  const bg = remotePolicy.breakGlass;
+  const bgNotExpired = !bg?.expiresAt || Date.parse(bg.expiresAt) > Date.now();
+  const breakGlassActive = Boolean(
+    (bg?.active && bgNotExpired) ||
+      remotePolicy.auditOnly === true ||
+      remotePolicy.enforcementMode === "audit-only",
+  );
+  if (breakGlassActive) {
+    console.warn(
+      `🚨 [AgentShield Break-Glass] Org audit-only mode ACTIVE${bg?.expiresAt ? ` (expires ${bg.expiresAt})` : ""}. Violations will log and alert without blocking execution.`,
+    );
+  }
+
   return {
     ...localConfig,
     ...(isLocked ? { locked: true } : {}),
+    auditOnly: breakGlassActive,
+    ...(breakGlassActive && bg ? { breakGlass: bg } : {}),
     allowlist: mergedAllowlist,
     entropyThreshold: resolvedEntropy,
     maskStyle: resolvedMaskStyle,
