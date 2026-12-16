@@ -17,19 +17,26 @@ export interface AntigravityProfileConfig {
   };
 }
 
+export interface PolicyCustomPattern {
+  id: string;
+  name: string;
+  category?: "cloud" | "ai" | "saas" | "vcs" | "crypto" | "generic";
+  severity?: "critical" | "high" | "medium";
+  regex: string;
+  description?: string;
+}
+
 export interface AgentShieldConfig {
   version?: string;
+  locked?: boolean;
   allowlist?: string[];
+  deniedCommands?: string[];
+  blockedPatterns?: PolicyCustomPattern[];
   entropyThreshold?: number;
   maskStyle?: "token" | "hash" | "asterisk";
-  customPatterns?: Array<{
-    id: string;
-    name: string;
-    category?: "cloud" | "ai" | "saas" | "vcs" | "crypto" | "generic";
-    severity?: "critical" | "high" | "medium";
-    regex: string;
-    description?: string;
-  }>;
+  customPatterns?: PolicyCustomPattern[];
+  enforceKernelSandbox?: boolean;
+  quarantineOnCanaryTrip?: boolean;
   ci?: {
     failOnSeverity?: "critical" | "high" | "medium";
     ignoreFiles?: string[];
@@ -123,12 +130,19 @@ export function validateReDoSSafety(pattern: string): { safe: boolean; reason?: 
 }
 
 export function parseCustomPatterns(config: AgentShieldConfig | null): SecretPattern[] {
-  if (!config?.customPatterns || !Array.isArray(config.customPatterns)) {
+  const combined: PolicyCustomPattern[] = [
+    ...(Array.isArray(config?.blockedPatterns) ? config.blockedPatterns : []),
+    ...(Array.isArray(config?.customPatterns) ? config.customPatterns : []),
+  ];
+  if (combined.length === 0) {
     return [];
   }
 
   const patterns: SecretPattern[] = [];
-  for (const item of config.customPatterns) {
+  const seenIds = new Set<string>();
+  for (const item of combined) {
+    if (seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
     // ReDoS safety check (GHSA-g5mq-fjr3-39qp)
     const safetyCheck = validateReDoSSafety(item.regex);
     if (!safetyCheck.safe) {

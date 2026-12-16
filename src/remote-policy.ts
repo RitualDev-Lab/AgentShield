@@ -1,12 +1,15 @@
+import { createHmac, verify as cryptoVerify, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AgentShieldConfig } from "./config.js";
+import type { AgentShieldConfig, PolicyCustomPattern } from "./config.js";
 
 export interface RemotePolicyCredentials {
   orgId: string;
   token: string;
   endpoint?: string;
+  publicKeyPem?: string;
+  signingSecret?: string;
   lastLogin?: string;
 }
 
@@ -14,17 +17,13 @@ export interface RemotePolicyPayload {
   policyVersion: string;
   orgId: string;
   name?: string;
+  locked?: boolean;
   allowlist?: string[];
+  blockedPatterns?: PolicyCustomPattern[];
+  deniedCommands?: string[];
   entropyThreshold?: number;
   maskStyle?: "token" | "hash" | "asterisk";
-  customPatterns?: Array<{
-    id: string;
-    name: string;
-    category?: "cloud" | "ai" | "saas" | "vcs" | "crypto" | "generic";
-    severity?: "critical" | "high" | "medium";
-    regex: string;
-    description?: string;
-  }>;
+  customPatterns?: PolicyCustomPattern[];
   enforceKernelSandbox?: boolean;
   quarantineOnCanaryTrip?: boolean;
   updatedAt: string;
@@ -33,11 +32,89 @@ export interface RemotePolicyPayload {
 export interface FetchPolicyOptions {
   timeoutMs?: number;
   offlineFallback?: boolean;
+  signingSecret?: string;
+  publicKeyPem?: string;
+  requireSignature?: boolean;
+}
+
+export interface PolicySignatureMetadata {
+  rawPayload?: string;
+  signature?: string;
+  keyId?: string;
+  publicKeyPem?: string;
+}
+
+export interface SignedCachedPolicyEnvelope {
+  format: "ritualdev-signed-policy-v1";
+  rawPayload: string;
+  policy: RemotePolicyPayload;
+  signature?: string;
+  keyId?: string;
+  publicKeyPem?: string;
+  cachedAt: string;
 }
 
 export const AGENTSHIELD_GLOBAL_DIR = join(homedir(), ".agentshield");
 export const CREDENTIALS_FILE = join(AGENTSHIELD_GLOBAL_DIR, "credentials.json");
 export const CACHED_POLICY_FILE = join(AGENTSHIELD_GLOBAL_DIR, "policies.cache.json");
+
+export function signPolicyPayloadHmac(payloadText: string, secret: string): string {
+  const hex = createHmac("sha256", secret).update(payloadText, "utf8").digest("hex");
+  return `hmac-sha256=${hex}`;
+}
+
+export function verifyPolicySignature(
+  payloadText: string,
+  signatureHeader: string | null | undefined,
+  keyMaterial: { publicKeyPem?: string; signingSecret?: string } = {},
+): boolean {
+  if (!signatureHeader || typeof signatureHeader !== "string") return false;
+  const trimmed = signatureHeader.trim();
+  const payloadBuf = Buffer.from(payloadText, "utf8");
+
+  if (trimmed.startsWith("hmac-sha256=") || trimmed.startsWith("sha256=")) {
+    const secret = keyMaterial.signingSecret || process.env.AGENTSHIELD_POLICY_SECRET;
+    if (!secret) return false;
+    const providedHex = trimmed.slice(trimmed.indexOf("=") + 1).trim();
+    if (!/^[0-9a-f]+$/i.test(providedHex)) return false;
+    const expectedHex = createHmac("sha256", secret).update(payloadBuf).digest("hex");
+    const a = Buffer.from(providedHex, "hex");
+    const b = Buffer.from(expectedHex, "hex");
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  const publicKey = keyMaterial.publicKeyPem || process.env.AGENTSHIELD_POLICY_PUBLIC_KEY;
+  if (!publicKey) return false;
+
+  if (trimmed.startsWith("ecdsa-p256-sha256=")) {
+    const sigB64 = trimmed.slice("ecdsa-p256-sha256=".length).trim();
+    const sigBuf = Buffer.from(sigB64, "base64");
+    if (sigBuf.length === 0) return false;
+    try {
+      if (
+        cryptoVerify("sha256", payloadBuf, { key: publicKey, dsaEncoding: "ieee-p1363" }, sigBuf)
+      ) {
+        return true;
+      }
+      return cryptoVerify("sha256", payloadBuf, publicKey, sigBuf);
+    } catch {
+      return false;
+    }
+  }
+
+  if (trimmed.startsWith("ed25519=")) {
+    const sigB64 = trimmed.slice("ed25519=".length).trim();
+    const sigBuf = Buffer.from(sigB64, "base64");
+    if (sigBuf.length === 0) return false;
+    try {
+      return cryptoVerify(null, payloadBuf, publicKey, sigBuf);
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
 
 /**
  * Saves remote enterprise organization credentials locally in ~/.agentshield/credentials.json
@@ -50,6 +127,8 @@ export function saveCredentials(creds: RemotePolicyCredentials): void {
     orgId: creds.orgId,
     token: creds.token,
     endpoint: creds.endpoint || "https://shield.ritualdev.in",
+    ...(creds.publicKeyPem ? { publicKeyPem: creds.publicKeyPem } : {}),
+    ...(creds.signingSecret ? { signingSecret: creds.signingSecret } : {}),
     lastLogin: new Date().toISOString(),
   };
   writeFileSync(CREDENTIALS_FILE, JSON.stringify(payload, null, 2), {
@@ -122,11 +201,31 @@ export function clearCredentials(): boolean {
 }
 
 /**
- * Saves fetched remote policy to local cache for resilient air-gapped / offline fallback
+ * Saves fetched remote policy (and optional cryptographic signature metadata)
+ * to local cache for resilient air-gapped / offline fallback.
  */
-export function cacheRemotePolicy(policy: RemotePolicyPayload): void {
+export function cacheRemotePolicy(
+  policy: RemotePolicyPayload,
+  signatureMeta?: PolicySignatureMetadata,
+): void {
   if (!existsSync(AGENTSHIELD_GLOBAL_DIR)) {
     mkdirSync(AGENTSHIELD_GLOBAL_DIR, { recursive: true, mode: 0o700 });
+  }
+  if (signatureMeta?.signature || signatureMeta?.rawPayload) {
+    const envelope: SignedCachedPolicyEnvelope = {
+      format: "ritualdev-signed-policy-v1",
+      rawPayload: signatureMeta.rawPayload ?? JSON.stringify(policy),
+      policy,
+      ...(signatureMeta.signature ? { signature: signatureMeta.signature } : {}),
+      ...(signatureMeta.keyId ? { keyId: signatureMeta.keyId } : {}),
+      ...(signatureMeta.publicKeyPem ? { publicKeyPem: signatureMeta.publicKeyPem } : {}),
+      cachedAt: new Date().toISOString(),
+    };
+    writeFileSync(CACHED_POLICY_FILE, JSON.stringify(envelope, null, 2), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    return;
   }
   writeFileSync(CACHED_POLICY_FILE, JSON.stringify(policy, null, 2), {
     encoding: "utf8",
@@ -136,22 +235,69 @@ export function cacheRemotePolicy(policy: RemotePolicyPayload): void {
 
 /**
  * Reads cached remote policy from local disk if remote fetch is unreachable.
- * If maxAgeMs is specified, validates freshness and evicts stale cached policies.
+ * If signature metadata or verification keys exist, validates integrity & signature
+ * before returning cached rules, and evicts tampered or stale cache files.
  */
-export function getCachedRemotePolicy(maxAgeMs?: number): RemotePolicyPayload | null {
+export function getCachedRemotePolicy(
+  maxAgeMs?: number,
+  verifyOpts: { signingSecret?: string; publicKeyPem?: string; requireSignature?: boolean } = {},
+): RemotePolicyPayload | null {
   if (existsSync(CACHED_POLICY_FILE)) {
     try {
       const raw = readFileSync(CACHED_POLICY_FILE, "utf8");
-      const parsed = JSON.parse(raw) as RemotePolicyPayload;
+      const parsedJson = JSON.parse(raw) as RemotePolicyPayload | SignedCachedPolicyEnvelope;
+      let policy: RemotePolicyPayload;
+
+      if (
+        parsedJson &&
+        typeof parsedJson === "object" &&
+        "format" in parsedJson &&
+        parsedJson.format === "ritualdev-signed-policy-v1"
+      ) {
+        const envelope = parsedJson as SignedCachedPolicyEnvelope;
+        const parsedRaw = JSON.parse(envelope.rawPayload) as RemotePolicyPayload;
+        if (JSON.stringify(parsedRaw) !== JSON.stringify(envelope.policy)) {
+          clearCachedPolicy();
+          return null;
+        }
+        const signingSecret = verifyOpts.signingSecret || process.env.AGENTSHIELD_POLICY_SECRET;
+        const publicKeyPem =
+          verifyOpts.publicKeyPem ||
+          process.env.AGENTSHIELD_POLICY_PUBLIC_KEY ||
+          envelope.publicKeyPem;
+        if (envelope.signature && (signingSecret || publicKeyPem || verifyOpts.requireSignature)) {
+          if (
+            !verifyPolicySignature(envelope.rawPayload, envelope.signature, {
+              signingSecret,
+              publicKeyPem,
+            })
+          ) {
+            clearCachedPolicy();
+            return null;
+          }
+        } else if (verifyOpts.requireSignature) {
+          clearCachedPolicy();
+          return null;
+        }
+        policy = parsedRaw;
+      } else {
+        if (verifyOpts.requireSignature) {
+          clearCachedPolicy();
+          return null;
+        }
+        policy = parsedJson as RemotePolicyPayload;
+      }
+
       if (maxAgeMs !== undefined && maxAgeMs > 0) {
-        const updateTime = parsed.updatedAt ? new Date(parsed.updatedAt).getTime() : 0;
+        const updateTime = policy.updatedAt ? new Date(policy.updatedAt).getTime() : 0;
         if (updateTime > 0 && Date.now() - updateTime > maxAgeMs) {
           clearCachedPolicy();
           return null;
         }
       }
-      return parsed;
+      return policy;
     } catch {
+      clearCachedPolicy();
       return null;
     }
   }
@@ -159,23 +305,31 @@ export function getCachedRemotePolicy(maxAgeMs?: number): RemotePolicyPayload | 
 }
 
 /**
- * Fetches organization policy from remote control plane with timeout and resilient offline fallback
+ * Fetches organization policy from remote control plane with timeout,
+ * X-Shield-Signature verification, and resilient offline fallback.
  */
 export async function fetchRemotePolicy(
   creds?: RemotePolicyCredentials | null,
   options: FetchPolicyOptions = {},
-): Promise<{ policy: RemotePolicyPayload | null; isCached: boolean; error?: string }> {
+): Promise<{
+  policy: RemotePolicyPayload | null;
+  isCached: boolean;
+  verified?: boolean;
+  signature?: string;
+  error?: string;
+}> {
   const activeCreds = creds || loadCredentials();
   if (!activeCreds?.orgId || !activeCreds?.token) {
     return { policy: null, isCached: false };
   }
 
-  const endpoint = (activeCreds.endpoint || "https://shield.ritualdev.in").replace(
-    /\/$/,
-    "",
-  );
+  const endpoint = (activeCreds.endpoint || "https://shield.ritualdev.in").replace(/\/$/, "");
   const url = `${endpoint}/api/v1/policies/${encodeURIComponent(activeCreds.orgId)}`;
   const timeoutMs = options.timeoutMs ?? 3500;
+  const signingSecret =
+    options.signingSecret || activeCreds.signingSecret || process.env.AGENTSHIELD_POLICY_SECRET;
+  let publicKeyPem =
+    options.publicKeyPem || activeCreds.publicKeyPem || process.env.AGENTSHIELD_POLICY_PUBLIC_KEY;
 
   try {
     const controller = new AbortController();
@@ -199,16 +353,75 @@ export async function fetchRemotePolicy(
       );
     }
 
-    const data = (await response.json()) as RemotePolicyPayload;
-    // Cache successfully fetched policy for resilient offline use
-    cacheRemotePolicy(data);
-    return { policy: data, isCached: false };
+    const sigHeader = response.headers.get("X-Shield-Signature") || undefined;
+    const keyId = response.headers.get("X-Shield-Key-Id") || undefined;
+    const rawText = await response.text();
+    const data = JSON.parse(rawText) as RemotePolicyPayload;
+
+    // Best-effort auto-fetch of ECDSA public key when server sends an asymmetric signature
+    if (
+      sigHeader &&
+      !publicKeyPem &&
+      !signingSecret &&
+      (sigHeader.startsWith("ecdsa-") || sigHeader.startsWith("ed25519="))
+    ) {
+      try {
+        const pkCtrl = new AbortController();
+        const pkTimer = setTimeout(() => pkCtrl.abort(), Math.min(timeoutMs, 2000));
+        const pkRes = await fetch(`${endpoint}/api/v1/policies/public-key`, {
+          signal: pkCtrl.signal,
+        });
+        clearTimeout(pkTimer);
+        if (pkRes.ok) {
+          const pkBody = (await pkRes.json()) as { publicKeyPem?: string };
+          if (pkBody.publicKeyPem) {
+            publicKeyPem = pkBody.publicKeyPem;
+          }
+        }
+      } catch {
+        // Keep verification outcome strict below if requireSignature or pinned key exists
+      }
+    }
+
+    let verified = false;
+    const hasKeyMaterial = Boolean(signingSecret || publicKeyPem);
+    if (options.requireSignature && !sigHeader) {
+      throw new Error("Remote policy response missing required X-Shield-Signature header");
+    }
+    if (sigHeader && (hasKeyMaterial || options.requireSignature)) {
+      if (!verifyPolicySignature(rawText, sigHeader, { signingSecret, publicKeyPem })) {
+        throw new Error("Remote policy X-Shield-Signature verification failed");
+      }
+      verified = true;
+    }
+
+    cacheRemotePolicy(
+      data,
+      sigHeader || hasKeyMaterial
+        ? { rawPayload: rawText, signature: sigHeader, keyId, publicKeyPem }
+        : undefined,
+    );
+    return {
+      policy: data,
+      isCached: false,
+      verified,
+      ...(sigHeader ? { signature: sigHeader } : {}),
+    };
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     if (options.offlineFallback !== false) {
-      const cached = getCachedRemotePolicy();
+      const cached = getCachedRemotePolicy(undefined, {
+        signingSecret,
+        publicKeyPem,
+        requireSignature: options.requireSignature,
+      });
       if (cached) {
-        return { policy: cached, isCached: true, error: errorMsg };
+        return {
+          policy: cached,
+          isCached: true,
+          verified: Boolean(signingSecret || publicKeyPem),
+          error: errorMsg,
+        };
       }
     }
     return { policy: null, isCached: false, error: errorMsg };
@@ -217,7 +430,8 @@ export async function fetchRemotePolicy(
 
 /**
  * Merges local workspace config with remote enterprise policy.
- * Enterprise policy rules take mandatory security precedence.
+ * When `remotePolicy.locked` is enabled (or org guardrails / enterprise strictMode are active),
+ * local allowlists, looser entropy thresholds, and shadow pattern IDs are rejected and logged.
  */
 export function mergeRemotePolicyIntoConfig(
   localConfig: AgentShieldConfig | null,
@@ -227,20 +441,105 @@ export function mergeRemotePolicyIntoConfig(
     return localConfig || {};
   }
 
-  const mergedAllowlist = Array.from(
-    new Set([...(localConfig?.allowlist || []), ...(remotePolicy.allowlist || [])]),
-  );
+  const isLocked =
+    remotePolicy.locked === true ||
+    Boolean(remotePolicy.blockedPatterns?.length) ||
+    Boolean(remotePolicy.deniedCommands?.length) ||
+    Boolean(localConfig?.enterprise?.compliance?.strictMode);
+
+  // 1. Allowlist: locked org policy rejects any extra local allowlist entries
+  const remoteAllow = remotePolicy.allowlist || [];
+  const localAllow = localConfig?.allowlist || [];
+  let mergedAllowlist: string[];
+
+  if (isLocked) {
+    const remoteSet = new Set(remoteAllow);
+    const rejectedLocalAllow = localAllow.filter((entry) => !remoteSet.has(entry));
+    if (rejectedLocalAllow.length > 0) {
+      console.warn(
+        `🛡️ [AgentShield Policy] Rejected ${rejectedLocalAllow.length} local allowlist override(s) under locked org policy: ${rejectedLocalAllow.join(", ")}`,
+      );
+    }
+    mergedAllowlist = Array.from(remoteSet);
+  } else {
+    mergedAllowlist = Array.from(new Set([...localAllow, ...remoteAllow]));
+  }
+
+  // 2. Entropy threshold: locked org policy forbids raising (loosening) threshold locally
+  let resolvedEntropy = remotePolicy.entropyThreshold ?? localConfig?.entropyThreshold;
+  if (
+    isLocked &&
+    remotePolicy.entropyThreshold !== undefined &&
+    localConfig?.entropyThreshold !== undefined
+  ) {
+    if (localConfig.entropyThreshold > remotePolicy.entropyThreshold) {
+      console.warn(
+        `🛡️ [AgentShield Policy] Rejected local entropyThreshold=${localConfig.entropyThreshold} (looser than locked org threshold ${remotePolicy.entropyThreshold}).`,
+      );
+      resolvedEntropy = remotePolicy.entropyThreshold;
+    } else {
+      resolvedEntropy = localConfig.entropyThreshold;
+    }
+  }
+
+  // 3. Mask style: remote policy takes precedence when set
+  if (
+    isLocked &&
+    localConfig?.maskStyle &&
+    remotePolicy.maskStyle &&
+    localConfig.maskStyle !== remotePolicy.maskStyle
+  ) {
+    console.warn(
+      `🛡️ [AgentShield Policy] Overrode local maskStyle='${localConfig.maskStyle}' with locked org maskStyle='${remotePolicy.maskStyle}'.`,
+    );
+  }
+  const resolvedMaskStyle = remotePolicy.maskStyle ?? localConfig?.maskStyle ?? "token";
+
+  // 4. Patterns: remote blockedPatterns + remote customPatterns take mandatory precedence;
+  // under locked mode, local patterns cannot shadow remote IDs
+  const remoteBlockedPatterns = remotePolicy.blockedPatterns || [];
+  const remoteCustomPatterns = remotePolicy.customPatterns || [];
+  const remoteIds = new Set([...remoteBlockedPatterns, ...remoteCustomPatterns].map((p) => p.id));
+  const filteredLocalCustom = (localConfig?.customPatterns || []).filter((p) => {
+    if (isLocked && remoteIds.has(p.id)) {
+      console.warn(
+        `🛡️ [AgentShield Policy] Rejected local pattern '${p.id}' colliding with locked org pattern ID.`,
+      );
+      return false;
+    }
+    return true;
+  });
 
   const mergedCustomPatterns = [
-    ...(remotePolicy.customPatterns || []),
-    ...(localConfig?.customPatterns || []),
+    ...remoteBlockedPatterns,
+    ...remoteCustomPatterns,
+    ...filteredLocalCustom,
   ];
+  const mergedBlockedPatterns = Array.from(
+    new Map(
+      [...remoteBlockedPatterns, ...(localConfig?.blockedPatterns || [])].map((p) => [p.id, p]),
+    ).values(),
+  );
+
+  // 5. Denied commands: additive union (local can add restrictions, never remove org rules)
+  const mergedDeniedCommands = Array.from(
+    new Set([...(remotePolicy.deniedCommands || []), ...(localConfig?.deniedCommands || [])]),
+  );
 
   return {
     ...localConfig,
+    ...(isLocked ? { locked: true } : {}),
     allowlist: mergedAllowlist,
-    entropyThreshold: remotePolicy.entropyThreshold ?? localConfig?.entropyThreshold,
-    maskStyle: remotePolicy.maskStyle ?? localConfig?.maskStyle ?? "token",
+    entropyThreshold: resolvedEntropy,
+    maskStyle: resolvedMaskStyle,
     customPatterns: mergedCustomPatterns,
+    ...(mergedBlockedPatterns.length > 0 ? { blockedPatterns: mergedBlockedPatterns } : {}),
+    ...(mergedDeniedCommands.length > 0 ? { deniedCommands: mergedDeniedCommands } : {}),
+    ...(remotePolicy.enforceKernelSandbox !== undefined
+      ? { enforceKernelSandbox: remotePolicy.enforceKernelSandbox }
+      : {}),
+    ...(remotePolicy.quarantineOnCanaryTrip !== undefined
+      ? { quarantineOnCanaryTrip: remotePolicy.quarantineOnCanaryTrip }
+      : {}),
   };
 }
