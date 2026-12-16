@@ -423,7 +423,7 @@ describe("Phase 1: Remote Team Config & Organization Tokens", () => {
         auditOnly: false,
         enforcementMode: "enforce",
         breakGlass: {
-          ...activeBreakGlass.breakGlass!,
+          ...(activeBreakGlass.breakGlass || {}),
           active: true,
           expiresAt: new Date(Date.now() - 60_000).toISOString(),
         },
