@@ -29,6 +29,15 @@ export interface PolicyCustomPattern {
 export interface AgentShieldConfig {
   version?: string;
   locked?: boolean;
+  auditOnly?: boolean;
+  breakGlass?: {
+    active: boolean;
+    durationHours?: number;
+    activatedBy?: string;
+    reason?: string;
+    activatedAt?: string;
+    expiresAt?: string;
+  };
   allowlist?: string[];
   deniedCommands?: string[];
   blockedPatterns?: PolicyCustomPattern[];

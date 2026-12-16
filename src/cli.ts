@@ -1090,6 +1090,12 @@ Direct verification link:
             console.log(`    Redacted: ${finding.redacted}`);
           }
           console.log("\n⚠️ To protect your workspace, redact or revoke these credentials.");
+          if (config?.auditOnly) {
+            console.warn(
+              "⚠️  [AgentShield Break-Glass] Audit-only mode active: findings logged without blocking exit.",
+            );
+            process.exit(0);
+          }
           process.exit(1);
         }
       }
@@ -1158,6 +1164,12 @@ Direct verification link:
         console.log(result.report);
       }
       if (!result.passed) {
+        if (config?.auditOnly) {
+          console.warn(
+            "⚠️  [AgentShield Break-Glass] Audit-only mode active: hook findings logged without blocking commit.",
+          );
+          process.exit(0);
+        }
         process.exit(1);
       }
       process.exit(0);
@@ -1233,6 +1245,7 @@ Direct verification link:
       requireIsolation,
       maskStyle,
       deniedCommands: config?.deniedCommands,
+      auditOnly: Boolean(config?.auditOnly),
       onBlock: (check) => {
         console.error(
           `\n🚨 [AgentShield Sandbox Block] ${check.reason}\n   Command: '${rawCmd}'\n`,

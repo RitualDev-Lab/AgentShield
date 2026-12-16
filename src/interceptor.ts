@@ -20,6 +20,7 @@ export interface StdioInterceptorOptions {
   appContainerSid?: string;
   maskStyle?: "token" | "hash" | "asterisk";
   deniedCommands?: string[];
+  auditOnly?: boolean;
   onBlock?: (inspection: CommandInspectionResult) => void;
   targetPlatform?: NodeJS.Platform;
   dryRunCommand?: boolean;
@@ -32,6 +33,7 @@ export interface InterceptedExecutionResult {
   isBlocked: boolean;
   blockReason?: string;
   totalSecretsScrubbed: number;
+  auditBypassed?: boolean;
   isolationMechanism: IsolationMechanism;
   isolationNotice: string;
   downgradedIsolation?: boolean;
@@ -404,21 +406,29 @@ export class AgentStdioInterceptor {
     command: string,
     options: StdioInterceptorOptions = {},
   ): Promise<InterceptedExecutionResult> {
+    let auditBypassed = false;
+
     // 1. AST Pre-flight inspection (+ org deniedCommands policy)
     const astCheck = this.sandbox.inspectCommand(command, {
       deniedCommands: options.deniedCommands,
     });
     if (astCheck.isBlocked) {
       if (options.onBlock) options.onBlock(astCheck);
-      return {
-        exitCode: 1,
-        isBlocked: true,
-        blockReason: astCheck.reason,
-        totalSecretsScrubbed: 0,
-        isolationMechanism: "process_level_firewall",
-        isolationNotice: "Command blocked by AST pre-flight policy firewall before OS execution.",
-        downgradedIsolation: false,
-      };
+      if (!options.auditOnly) {
+        return {
+          exitCode: 1,
+          isBlocked: true,
+          blockReason: astCheck.reason,
+          totalSecretsScrubbed: 0,
+          isolationMechanism: "process_level_firewall",
+          isolationNotice: "Command blocked by AST pre-flight policy firewall before OS execution.",
+          downgradedIsolation: false,
+        };
+      }
+      auditBypassed = true;
+      console.warn(
+        `⚠️  [AgentShield Break-Glass] Audit-only bypass permitting AST-flagged command: ${astCheck.reason}`,
+      );
     }
 
     // 2. Kernel filesystem boundary verification
@@ -430,15 +440,21 @@ export class AgentStdioInterceptor {
         category: "dangerous_mutation",
       };
       if (options.onBlock) options.onBlock(blockedRes);
-      return {
-        exitCode: 1,
-        isBlocked: true,
-        blockReason: kernelCheck.reason,
-        totalSecretsScrubbed: 0,
-        isolationMechanism: "process_level_firewall",
-        isolationNotice: "Command blocked by kernel path containment verification.",
-        downgradedIsolation: false,
-      };
+      if (!options.auditOnly) {
+        return {
+          exitCode: 1,
+          isBlocked: true,
+          blockReason: kernelCheck.reason,
+          totalSecretsScrubbed: 0,
+          isolationMechanism: "process_level_firewall",
+          isolationNotice: "Command blocked by kernel path containment verification.",
+          downgradedIsolation: false,
+        };
+      }
+      auditBypassed = true;
+      console.warn(
+        `⚠️  [AgentShield Break-Glass] Audit-only bypass permitting path-flagged command: ${kernelCheck.reason}`,
+      );
     }
 
     // 3. Strict Isolation and Kernel Confinement Verification (Defect A2)
@@ -535,6 +551,7 @@ export class AgentStdioInterceptor {
         resolve({
           exitCode: 0,
           isBlocked: false,
+          auditBypassed,
           totalSecretsScrubbed: 0,
           isolationMechanism,
           isolationNotice: `${isolationNotice} [wrapped=${execCmd}]`,
@@ -578,6 +595,7 @@ export class AgentStdioInterceptor {
         resolve({
           exitCode: code ?? 0,
           isBlocked: false,
+          auditBypassed,
           totalSecretsScrubbed: totalScrubbed,
           isolationMechanism,
           isolationNotice,
