@@ -676,13 +676,15 @@ Direct verification link:
   if (command === "policy") {
     const subAction = args[1] || "sync";
     printBanner();
-    const policyGate = checkLicensed("policy");
-    if (!policyGate.allowed) {
-      console.error(`❌ Error: ${policyGate.reason}\n   Plans: ${LICENSE_PRICING_URL}`);
-      process.exit(1);
+    const creds = loadCredentials();
+    if (!creds?.orgId || !creds?.token) {
+      const policyGate = checkLicensed("policy");
+      if (!policyGate.allowed) {
+        console.error(`❌ Error: ${policyGate.reason}\n   Plans: ${LICENSE_PRICING_URL}`);
+        process.exit(1);
+      }
     }
     if (subAction === "sync") {
-      const creds = loadCredentials();
       if (!creds) {
         console.error(
           "❌ Error: Machine is not logged into an enterprise organization. Run 'agentshield login --org <id> --token <token>' first.",
