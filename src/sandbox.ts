@@ -176,6 +176,25 @@ const DANGEROUS_COMMAND_PATTERNS = [
   },
 ];
 
+export interface CommandInspectionOptions {
+  egressPolicy?: NetworkEgressPolicy;
+  deniedCommands?: string[];
+}
+
+function matchesDeniedCommand(cmdVariant: string, rule: string): boolean {
+  const trimmedRule = rule.trim();
+  if (!trimmedRule) return false;
+  if (trimmedRule.includes("*")) {
+    const escaped = trimmedRule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+    try {
+      return new RegExp(escaped, "i").test(cmdVariant);
+    } catch {
+      return cmdVariant.toLowerCase().includes(trimmedRule.toLowerCase());
+    }
+  }
+  return cmdVariant.toLowerCase().includes(trimmedRule.toLowerCase());
+}
+
 export class AgentCommandSandbox {
   /**
    * Evaluates command against OS kernel micro-jail boundary rules (bubblewrap / AppContainer / Landlock).
@@ -237,9 +256,29 @@ export class AgentCommandSandbox {
    */
   public inspectCommand(
     command: string,
-    egressPolicy?: NetworkEgressPolicy,
+    egressOrOptions?: NetworkEgressPolicy | CommandInspectionOptions,
   ): CommandInspectionResult {
+    const opts: CommandInspectionOptions =
+      egressOrOptions && ("egressPolicy" in egressOrOptions || "deniedCommands" in egressOrOptions)
+        ? (egressOrOptions as CommandInspectionOptions)
+        : { egressPolicy: egressOrOptions as NetworkEgressPolicy | undefined };
+
     const candidates = normalizeShellCommand(command);
+
+    if (opts.deniedCommands && opts.deniedCommands.length > 0) {
+      for (const cmdVariant of candidates) {
+        const trimmed = cmdVariant.trim();
+        for (const deniedRule of opts.deniedCommands) {
+          if (matchesDeniedCommand(trimmed, deniedRule)) {
+            return {
+              isBlocked: true,
+              reason: `Command blocked by organization deniedCommands policy ('${deniedRule}').`,
+              category: "dangerous_mutation",
+            };
+          }
+        }
+      }
+    }
 
     for (const cmdVariant of candidates) {
       const trimmed = cmdVariant.trim();
@@ -256,7 +295,7 @@ export class AgentCommandSandbox {
     }
 
     // Inspect network egress boundaries (metadata IMDS, loopback bypass, unapproved C2)
-    const egress = inspectCommandForEgress(command, egressPolicy);
+    const egress = inspectCommandForEgress(command, opts.egressPolicy);
     if (egress.isBlocked) {
       return {
         isBlocked: true,

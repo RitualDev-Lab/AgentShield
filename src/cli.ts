@@ -5,18 +5,18 @@ import { join } from "node:path";
 import { loadConfig, parseCustomPatterns } from "./config.js";
 import { AgentShieldEngine } from "./engine.js";
 import {
+  LICENSE_PRICING_URL,
+  checkLicensed,
+  getLicenseStatus,
+  verifyLicenseKey,
+} from "./enterprise-license.js";
+import {
   clearCredentials,
   fetchRemotePolicy,
   loadCredentials,
   mergeRemotePolicyIntoConfig,
   saveCredentials,
 } from "./remote-policy.js";
-import {
-  LICENSE_PRICING_URL,
-  checkLicensed,
-  getLicenseStatus,
-  verifyLicenseKey,
-} from "./enterprise-license.js";
 import type { DetectedSecret, ScanOptions } from "./types.js";
 import { AGENTSHIELD_VERSION } from "./version.js";
 
@@ -619,10 +619,10 @@ Direct verification link:
     );
     console.log("   Initializing security defense & policies...");
 
-    const { policy, isCached, error } = await fetchRemotePolicy();
+    const { policy, isCached, verified, error } = await fetchRemotePolicy();
     if (policy) {
       console.log(
-        `   Policy Version: ${policy.policyVersion} (${policy.customPatterns?.length || 0} custom rules active)`,
+        `   Policy Version: ${policy.policyVersion} (${(policy.customPatterns?.length || 0) + (policy.blockedPatterns?.length || 0)} rules, locked: ${Boolean(policy.locked)}, signed: ${verified ? "verified" : "unsigned"})`,
       );
       if (isCached) console.log("   (Loaded from resilient local cache)");
     } else if (error) {
@@ -653,13 +653,19 @@ Direct verification link:
     if (subAction === "status") {
       const status = getLicenseStatus();
       if (status.licensed) {
-        console.log(`✅ [AgentShield] Licensed — plan: ${status.plan}, seats: ${status.seats === 0 ? "unlimited" : status.seats}`);
+        console.log(
+          `✅ [AgentShield] Licensed — plan: ${status.plan}, seats: ${status.seats === 0 ? "unlimited" : status.seats}`,
+        );
         console.log(`   Org: ${status.orgId}`);
-        console.log(`   Expires: ${new Date(status.expiresAt ?? 0).toISOString()} (${status.daysRemaining} day(s) remaining)`);
+        console.log(
+          `   Expires: ${new Date(status.expiresAt ?? 0).toISOString()} (${status.daysRemaining} day(s) remaining)`,
+        );
       } else {
         console.log(`ℹ️ [AgentShield] No valid Enterprise license found.`);
         console.log(`   ${status.reason}`);
-        console.log(`   Core CLI (scan/redact) stays free under Apache-2.0. Plans: ${LICENSE_PRICING_URL}`);
+        console.log(
+          `   Core CLI (scan/redact) stays free under Apache-2.0. Plans: ${LICENSE_PRICING_URL}`,
+        );
       }
       process.exit(0);
     }
@@ -684,11 +690,19 @@ Direct verification link:
         process.exit(1);
       }
       console.log(`🔄 Fetching latest policies for org '${creds.orgId}' from ${creds.endpoint}...`);
-      const { policy, isCached, error } = await fetchRemotePolicy(creds, { timeoutMs: 5000 });
+      const { policy, isCached, verified, error } = await fetchRemotePolicy(creds, {
+        timeoutMs: 5000,
+      });
       if (policy) {
         console.log("✅ [Policy Sync Success]");
         console.log(`   Policy Version:       ${policy.policyVersion}`);
+        console.log(`   Org Locked:           ${Boolean(policy.locked)}`);
+        console.log(
+          `   Signature Verified:   ${verified ? "yes (X-Shield-Signature)" : "unsigned"}`,
+        );
         console.log(`   Custom Rules Count:   ${policy.customPatterns?.length || 0}`);
+        console.log(`   Blocked Patterns:     ${policy.blockedPatterns?.length || 0}`);
+        console.log(`   Denied Commands:      ${policy.deniedCommands?.length || 0}`);
         console.log(`   Allowlist Entries:    ${policy.allowlist?.length || 0}`);
         console.log(
           `   Status:               ${isCached ? "Offline Cache Activated" : "Live Sync Fresh"}`,
@@ -1202,7 +1216,7 @@ Direct verification link:
       process.exit(1);
     }
 
-    const enableKernel = args.includes("--kernel");
+    const enableKernel = args.includes("--kernel") || Boolean(config?.enforceKernelSandbox);
     const requireIsolation =
       args.includes("--require-isolation") || args.includes("--strict-isolation");
 
@@ -1216,6 +1230,7 @@ Direct verification link:
       enableKernelSandbox: enableKernel,
       requireIsolation,
       maskStyle,
+      deniedCommands: config?.deniedCommands,
       onBlock: (check) => {
         console.error(
           `\n🚨 [AgentShield Sandbox Block] ${check.reason}\n   Command: '${rawCmd}'\n`,
@@ -1735,21 +1750,33 @@ Direct verification link:
     // Phase 6 DX: interactive-style onboarding (non-interactive flags).
     const { planOnboarding, CONFIG_TEMPLATES } = await import("./dx.js");
     const templateIdx = args.indexOf("--template");
-    const templateId = templateIdx !== -1 && args[templateIdx + 1] ? args[templateIdx + 1] : undefined;
+    const templateId =
+      templateIdx !== -1 && args[templateIdx + 1] ? args[templateIdx + 1] : undefined;
     if (templateId && !CONFIG_TEMPLATES[templateId]) {
-      console.error(`❌ Unknown template '${templateId}'. Available: ${Object.keys(CONFIG_TEMPLATES).join(", ")}`);
+      console.error(
+        `❌ Unknown template '${templateId}'. Available: ${Object.keys(CONFIG_TEMPLATES).join(", ")}`,
+      );
       process.exit(1);
     }
     const dryRun = args.includes("--dry-run");
     const debug = args.includes("--debug");
-    const plan = planOnboarding(process.cwd(), { mode: dryRun ? "dry-run" : debug ? "debug" : "normal", templateId });
+    const plan = planOnboarding(process.cwd(), {
+      mode: dryRun ? "dry-run" : debug ? "debug" : "normal",
+      templateId,
+    });
     printBanner();
     console.log(`🔍 [AgentShield init] template=${plan.recommendedTemplate} mode=${plan.mode}`);
     for (const step of plan.steps) {
-      console.log(`  • ${step.name}: ${step.detail}${step.writes.length > 0 ? ` -> writes ${step.writes.join(", ")}` : ""}`);
+      console.log(
+        `  • ${step.name}: ${step.detail}${step.writes.length > 0 ? ` -> writes ${step.writes.join(", ")}` : ""}`,
+      );
     }
     if (!dryRun) {
-      writeFileSync(join(process.cwd(), ".agentshield.json"), JSON.stringify(plan.generatedConfig, null, 2), "utf8");
+      writeFileSync(
+        join(process.cwd(), ".agentshield.json"),
+        JSON.stringify(plan.generatedConfig, null, 2),
+        "utf8",
+      );
       console.log("✅ Wrote .agentshield.json");
     } else {
       console.log("🧪 Dry-run: no files written. Config would be:");
@@ -1761,7 +1788,10 @@ Direct verification link:
     const report = runDiagnostics(process.cwd());
     printBanner();
     console.log(`🩺 [AgentShield diagnostics] overall: ${report.overall}`);
-    for (const c of report.checks) console.log(`  ${c.status === "pass" ? "✔" : c.status === "warn" ? "⚠" : "✖"} ${c.name}: ${c.detail}`);
+    for (const c of report.checks)
+      console.log(
+        `  ${c.status === "pass" ? "✔" : c.status === "warn" ? "⚠" : "✖"} ${c.name}: ${c.detail}`,
+      );
     process.exit(report.overall === "failing" ? 1 : 0);
   } else if (command === "integrations") {
     const { IntegrationRegistry } = await import("./integrations.js");
@@ -1770,12 +1800,17 @@ Direct verification link:
     printBanner();
     if (sub === "list" || !sub) {
       for (const d of registry.detectAll()) {
-        console.log(`  ${d.status === "detected" ? "✔" : "○"} ${d.agentId}: ${d.status}${d.evidence.length > 0 ? ` (${d.evidence.join(", ")})` : ""} configs: ${d.configPaths.join(", ")}`);
+        console.log(
+          `  ${d.status === "detected" ? "✔" : "○"} ${d.agentId}: ${d.status}${d.evidence.length > 0 ? ` (${d.evidence.join(", ")})` : ""} configs: ${d.configPaths.join(", ")}`,
+        );
       }
     } else if (sub === "health") {
       const reports = registry.healthReport();
       if (reports.length === 0) console.log("  No integrations detected.");
-      for (const h of reports) console.log(`  ${h.health === "healthy" ? "✔" : "✖"} ${h.agentId}: ${h.health}${h.issues.length > 0 ? ` — ${h.issues.join("; ")}` : ""}`);
+      for (const h of reports)
+        console.log(
+          `  ${h.health === "healthy" ? "✔" : "✖"} ${h.agentId}: ${h.health}${h.issues.length > 0 ? ` — ${h.issues.join("; ")}` : ""}`,
+        );
     } else if (sub === "scan") {
       for (const r of registry.securityReport()) {
         console.log(`  ${r.agentId}: risk ${r.riskScore}/100, ${r.findings.length} finding(s)`);
@@ -1800,7 +1835,8 @@ Direct verification link:
       console.log("✅ Config already at v2 — nothing to migrate.");
     } else {
       for (const note of result.notes) console.log(`  • ${note}`);
-      if (result.droppedKeys.length > 0) console.log(`  ⚠ Review dropped keys before applying: ${result.droppedKeys.join(", ")}`);
+      if (result.droppedKeys.length > 0)
+        console.log(`  ⚠ Review dropped keys before applying: ${result.droppedKeys.join(", ")}`);
       if (!args.includes("--dry-run")) {
         writeFileSync(configPath, JSON.stringify(result.migrated, null, 2), "utf8");
         console.log("✅ Migrated .agentshield.json to v2.");
@@ -1813,10 +1849,16 @@ Direct verification link:
   } else if (command === "ci" && args.includes("run")) {
     const { CicdPipeline, buildAuditReport } = await import("./cicd.js");
     const sevIdx = args.indexOf("--fail-on");
-    const failOn = (sevIdx !== -1 && args[sevIdx + 1] ? args[sevIdx + 1] : "high") as "critical" | "high" | "medium";
+    const failOn = (sevIdx !== -1 && args[sevIdx + 1] ? args[sevIdx + 1] : "high") as
+      | "critical"
+      | "high"
+      | "medium";
     const orgIdx = args.indexOf("--org");
     const pipeline = new CicdPipeline({ workspaceRoot: process.cwd() });
-    const result = pipeline.run({ failOnSeverity: failOn, orgId: orgIdx !== -1 ? args[orgIdx + 1] : undefined });
+    const result = pipeline.run({
+      failOnSeverity: failOn,
+      orgId: orgIdx !== -1 ? args[orgIdx + 1] : undefined,
+    });
     const report = buildAuditReport(result);
     console.log(report.markdown);
     const reportIdx = args.indexOf("--report");

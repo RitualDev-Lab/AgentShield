@@ -19,6 +19,7 @@ export interface StdioInterceptorOptions {
   sandboxBackend?: "auto" | "bwrap" | "landlock" | "appcontainer" | "seatbelt" | "process";
   appContainerSid?: string;
   maskStyle?: "token" | "hash" | "asterisk";
+  deniedCommands?: string[];
   onBlock?: (inspection: CommandInspectionResult) => void;
   targetPlatform?: NodeJS.Platform;
   dryRunCommand?: boolean;
@@ -403,8 +404,10 @@ export class AgentStdioInterceptor {
     command: string,
     options: StdioInterceptorOptions = {},
   ): Promise<InterceptedExecutionResult> {
-    // 1. AST Pre-flight inspection
-    const astCheck = this.sandbox.inspectCommand(command);
+    // 1. AST Pre-flight inspection (+ org deniedCommands policy)
+    const astCheck = this.sandbox.inspectCommand(command, {
+      deniedCommands: options.deniedCommands,
+    });
     if (astCheck.isBlocked) {
       if (options.onBlock) options.onBlock(astCheck);
       return {
