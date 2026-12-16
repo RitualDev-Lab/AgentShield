@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-16
+
+### Added
+- **Control Plane Governance (`src/remote-policy.ts`, `src/cli.ts`)**: Added `X-Shield-Signature` ECDSA P-256 verification for cached org policies, non-overridable locked org rules (`deniedCommands`, `blockedPatterns`), Break-Glass `auditOnly` mode support, and zero-touch MDM enrollment (`%ProgramData%\RitualDev\enroll.json` on Windows, `/etc/ritualdev/enroll.json` on macOS/Linux).
+
+### Docs
+- Aligned `SOC2_ISO27001_COMPLIANCE.md` matrix with live CI checks and SHA-256 hash-chained audit archival.
+
 ## [0.2.3] - 2026-12-07
 
 ### Security
