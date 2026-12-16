@@ -345,4 +345,41 @@ describe("Phase 1: Remote Team Config & Organization Tokens", () => {
       server.close();
     }
   });
+
+  it("should auto-load zero-touch MDM enrollment when user credentials and env vars are absent", () => {
+    const tmpMdmDir = `${CREDENTIALS_FILE}.mdm-dir`;
+    const mdmFile = `${tmpMdmDir}.json`;
+    clearCredentials();
+    const prevMdm = process.env.RITUALDEV_MDM_PATH;
+    const prevOrg = process.env.AGENTSHIELD_ORG_ID;
+    const prevTok = process.env.AGENTSHIELD_TOKEN;
+
+    try {
+      process.env.AGENTSHIELD_ORG_ID = "";
+      process.env.AGENTSHIELD_TOKEN = "";
+      writeFileSync(
+        mdmFile,
+        JSON.stringify({
+          orgId: "acme-mdm-fleet",
+          token: ["shld", "dev", "mdm", "agent"].join("_"),
+          endpoint: "https://shield.ritualdev.in",
+        }),
+        "utf8",
+      );
+      process.env.RITUALDEV_MDM_PATH = mdmFile;
+
+      const creds = loadCredentials();
+      assert.strictEqual(creds?.orgId, "acme-mdm-fleet");
+      assert.strictEqual(creds?.endpoint, "https://shield.ritualdev.in");
+      assert.strictEqual(creds?.token, ["shld", "dev", "mdm", "agent"].join("_"));
+    } finally {
+      if (prevMdm === undefined) Reflect.deleteProperty(process.env, "RITUALDEV_MDM_PATH");
+      else process.env.RITUALDEV_MDM_PATH = prevMdm;
+      if (prevOrg === undefined) Reflect.deleteProperty(process.env, "AGENTSHIELD_ORG_ID");
+      else process.env.AGENTSHIELD_ORG_ID = prevOrg;
+      if (prevTok === undefined) Reflect.deleteProperty(process.env, "AGENTSHIELD_TOKEN");
+      else process.env.AGENTSHIELD_TOKEN = prevTok;
+      rmSync(mdmFile, { force: true });
+    }
+  });
 });

@@ -58,6 +58,17 @@ export const AGENTSHIELD_GLOBAL_DIR = join(homedir(), ".agentshield");
 export const CREDENTIALS_FILE = join(AGENTSHIELD_GLOBAL_DIR, "credentials.json");
 export const CACHED_POLICY_FILE = join(AGENTSHIELD_GLOBAL_DIR, "policies.cache.json");
 
+export function getMdmEnrollmentPath(): string {
+  if (process.env.RITUALDEV_MDM_PATH) {
+    return process.env.RITUALDEV_MDM_PATH;
+  }
+  if (process.platform === "win32") {
+    const programData = process.env.ProgramData || "C:\\ProgramData";
+    return join(programData, "RitualDev", "enroll.json");
+  }
+  return "/etc/ritualdev/enroll.json";
+}
+
 export function signPolicyPayloadHmac(payloadText: string, secret: string): string {
   const hex = createHmac("sha256", secret).update(payloadText, "utf8").digest("hex");
   return `hmac-sha256=${hex}`;
@@ -158,7 +169,36 @@ export function loadCredentials(): RemotePolicyCredentials | null {
   if (existsSync(CREDENTIALS_FILE)) {
     try {
       const raw = readFileSync(CREDENTIALS_FILE, "utf8");
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw) as RemotePolicyCredentials;
+      if (parsed?.orgId && parsed?.token) {
+        return parsed;
+      }
+    } catch {
+      // fall through to MDM enrollment
+    }
+  }
+
+  // 3. System-wide zero-touch MDM enrollment (/etc/ritualdev/enroll.json or %ProgramData%\RitualDev\enroll.json)
+  const mdmPath = getMdmEnrollmentPath();
+  if (existsSync(mdmPath)) {
+    try {
+      const rawMdm = readFileSync(mdmPath, "utf8");
+      const mdm = JSON.parse(rawMdm) as {
+        orgId?: string;
+        org?: string;
+        token?: string;
+        endpoint?: string;
+        publicKeyPem?: string;
+      };
+      const orgId = mdm.orgId || mdm.org;
+      if (orgId && mdm.token) {
+        return {
+          orgId,
+          token: mdm.token,
+          endpoint: mdm.endpoint || "https://shield.ritualdev.in",
+          ...(mdm.publicKeyPem ? { publicKeyPem: mdm.publicKeyPem } : {}),
+        };
+      }
     } catch {
       return null;
     }
