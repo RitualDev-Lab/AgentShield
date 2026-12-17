@@ -693,7 +693,7 @@ Direct verification link:
       }
       console.log(`🔄 Fetching latest policies for org '${creds.orgId}' from ${creds.endpoint}...`);
       const { policy, isCached, verified, error } = await fetchRemotePolicy(creds, {
-        timeoutMs: 5000,
+        timeoutMs: 10000,
       });
       if (policy) {
         console.log("✅ [Policy Sync Success]");
@@ -975,7 +975,7 @@ Direct verification link:
   const creds = loadCredentials();
   let remotePolicy = null;
   if (creds?.orgId) {
-    const remoteRes = await fetchRemotePolicy(creds, { timeoutMs: 1500 });
+    const remoteRes = await fetchRemotePolicy(creds, { timeoutMs: 8000 });
     remotePolicy = remoteRes.policy;
   }
   const config = mergeRemotePolicyIntoConfig(localConfig, remotePolicy);

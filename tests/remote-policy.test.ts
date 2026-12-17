@@ -2,6 +2,8 @@ import assert from "node:assert";
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { parseCustomPatterns } from "../src/config.js";
 import { AgentShieldEngine } from "../src/engine.js";
@@ -25,15 +27,24 @@ import { AgentCommandSandbox } from "../src/sandbox.js";
 describe("Phase 1: Remote Team Config & Organization Tokens", () => {
   const originalOrg = process.env.AGENTSHIELD_ORG_ID;
   const originalToken = process.env.AGENTSHIELD_TOKEN;
+  const originalMdm = process.env.RITUALDEV_MDM_PATH;
 
   before(() => {
     process.env.AGENTSHIELD_ORG_ID = "";
     process.env.AGENTSHIELD_TOKEN = "";
+    process.env.RITUALDEV_MDM_PATH = join(
+      tmpdir(),
+      `agentshield-nonexistent-mdm-${process.pid}.json`,
+    );
   });
 
   after(() => {
-    if (originalOrg) process.env.AGENTSHIELD_ORG_ID = originalOrg;
-    if (originalToken) process.env.AGENTSHIELD_TOKEN = originalToken;
+    if (originalOrg === undefined) Reflect.deleteProperty(process.env, "AGENTSHIELD_ORG_ID");
+    else process.env.AGENTSHIELD_ORG_ID = originalOrg;
+    if (originalToken === undefined) Reflect.deleteProperty(process.env, "AGENTSHIELD_TOKEN");
+    else process.env.AGENTSHIELD_TOKEN = originalToken;
+    if (originalMdm === undefined) Reflect.deleteProperty(process.env, "RITUALDEV_MDM_PATH");
+    else process.env.RITUALDEV_MDM_PATH = originalMdm;
   });
 
   it("should save and load organization credentials correctly", () => {
