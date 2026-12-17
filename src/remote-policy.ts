@@ -377,7 +377,7 @@ export async function fetchRemotePolicy(
 
   const endpoint = (activeCreds.endpoint || "https://shield.ritualdev.in").replace(/\/$/, "");
   const url = `${endpoint}/api/v1/policies/${encodeURIComponent(activeCreds.orgId)}`;
-  const timeoutMs = options.timeoutMs ?? 3500;
+  const timeoutMs = options.timeoutMs ?? 10000;
   const signingSecret =
     options.signingSecret || activeCreds.signingSecret || process.env.AGENTSHIELD_POLICY_SECRET;
   let publicKeyPem =
@@ -419,7 +419,7 @@ export async function fetchRemotePolicy(
     ) {
       try {
         const pkCtrl = new AbortController();
-        const pkTimer = setTimeout(() => pkCtrl.abort(), Math.min(timeoutMs, 2000));
+        const pkTimer = setTimeout(() => pkCtrl.abort(), Math.min(timeoutMs, 5000));
         const pkRes = await fetch(`${endpoint}/api/v1/policies/public-key`, {
           signal: pkCtrl.signal,
         });

@@ -1,6 +1,6 @@
 {
   "name": "@ritualdev-lab/agentshield",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "mcpName": "io.github.RitualDev-Lab/agentshield",
   "description": "Secret redaction, surrogate masking & OS command sandbox for AI coding agents (CLI & MCP).",
   "type": "module",

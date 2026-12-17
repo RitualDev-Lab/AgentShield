@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-16
+
+### Fixed
+- **Dual-Stack Control Plane Timeout (`src/remote-policy.ts`, `src/cli.ts`)**: Raised `fetchRemotePolicy` default timeout to `10000 ms` (`8000 ms` on CLI startup overlay and `5000 ms` on ECDSA public-key lookup) to avoid premature aborts on dual-stack IPv6 fallback networks.
+
 ## [0.2.6] - 2026-12-16
 
 ### Added
