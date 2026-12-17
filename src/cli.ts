@@ -63,6 +63,8 @@ Enterprise Team Fleet & Remote Policy:
   npx @ritualdev-lab/agentshield siem test --target <service>     Test live HTTPS forwarding to Datadog, Splunk, or Webhook
   npx @ritualdev-lab/agentshield logout                           Disconnect machine and clear organization credentials
   npx @ritualdev-lab/agentshield policy sync                      Fetch and synchronize remote enterprise security policy
+  npx @ritualdev-lab/agentshield fleet-enroll [--all-users] [--dry-run] Zero-touch AI IDE auto-discovery, global hooks & fleet check-in
+  npx @ritualdev-lab/agentshield fleet-daemon [--once | install]       Run background fleet reconciliation & OS scheduled sync
   npx @ritualdev-lab/agentshield server [--port <number>]         Run local/self-hosted SaaS Control Plane server MVP (Enterprise license required)
   npx @ritualdev-lab/agentshield license status                    Show AgentShield Enterprise license plan, seats & expiry
   npx @ritualdev-lab/agentshield report [--markdown|--compliance soc2] Generate shareable Markdown or SOC 2 / ISO 27001 audit PDF & HTML
@@ -719,6 +721,80 @@ Direct verification link:
       console.error(`❌ Unknown policy action '${subAction}'. Usage: agentshield policy sync`);
       process.exit(1);
     }
+  }
+
+  if (command === "fleet-enroll") {
+    const { runFleetEnroll } = await import("./fleet-enroll.js");
+    const homeIdx = args.indexOf("--home");
+    const singleHome = homeIdx !== -1 && args[homeIdx + 1] ? args[homeIdx + 1] : undefined;
+    const jsonOut = args.includes("--json");
+    const quiet = args.includes("--quiet");
+    const report = await runFleetEnroll({
+      allUsers: args.includes("--all-users"),
+      userHomes: singleHome ? [singleHome] : undefined,
+      dryRun: args.includes("--dry-run"),
+      noTelemetry: args.includes("--no-telemetry"),
+    });
+    if (jsonOut) {
+      console.log(JSON.stringify(report, null, 2));
+    } else if (!quiet) {
+      printBanner();
+      console.log(
+        `🛡️  [AgentShield Fleet Enroll] host=${report.hostname} status=${report.healthStatus}`,
+      );
+      console.log(`   Org:             ${report.orgId || "unassigned (run enroll.json / login)"}`);
+      console.log(
+        `   Policy Sync:     ${report.policySynced ? `OK (${report.policyVersion})` : report.policyError || "skipped"}`,
+      );
+      console.log(`   OS Sandbox:      ${report.sandboxBackend} (doctor: ${report.doctorOverall})`);
+      console.log(`   Profiles Scanned:${report.userHomesScanned.length}`);
+      console.log(
+        `   Coverage:        ${report.coveragePct}% (${report.discoveredTools.filter((t) => t.status === "protected").length}/${report.discoveredTools.length} tools protected)`,
+      );
+      for (const tool of report.discoveredTools) {
+        console.log(
+          `     • [${tool.status.toUpperCase()}] ${tool.name} (${tool.userProfile || "system"}): ${tool.detail}`,
+        );
+      }
+      console.log(
+        `   Cloud Telemetry: heartbeat=${report.telemetryShipped ? "sent" : "skipped"}${report.diagnosticShipped ? ", diagnostic=sent" : ""}${report.telemetryError ? ` (${report.telemetryError})` : ""}\n`,
+      );
+    }
+    process.exit(report.policyError && !report.dryRun && args.includes("--strict") ? 1 : 0);
+  }
+
+  if (command === "fleet-daemon") {
+    const { installOsFleetScheduler, runFleetDaemonTick } = await import("./fleet-enroll.js");
+    const subAction = args[1] || "--once";
+    const jsonOut = args.includes("--json");
+    const quiet = args.includes("--quiet");
+    const dryRun = args.includes("--dry-run");
+    if (subAction === "install") {
+      const ivIdx = args.indexOf("--interval-min");
+      const intervalMinutes = ivIdx !== -1 && args[ivIdx + 1] ? Number(args[ivIdx + 1]) : 30;
+      const res = installOsFleetScheduler({ intervalMinutes, dryRun });
+      if (jsonOut) {
+        console.log(JSON.stringify(res, null, 2));
+      } else if (!quiet) {
+        printBanner();
+        console.log(`🛡️  [AgentShield Fleet Scheduler] ${res.schedulerType} -> ${res.detail}`);
+      }
+      process.exit(0);
+    }
+    const tick = await runFleetDaemonTick({
+      allUsers: args.includes("--all-users") || !args.includes("--user-only"),
+      dryRun,
+      noTelemetry: args.includes("--no-telemetry"),
+    });
+    if (jsonOut) {
+      console.log(JSON.stringify(tick, null, 2));
+    } else if (!quiet) {
+      printBanner();
+      console.log(
+        `🛡️  [AgentShield Fleet Daemon] flushedSpool=${tick.flushedCount} remaining=${tick.remainingSpoolCount} coverage=${tick.enrollReport.coveragePct}% health=${tick.enrollReport.healthStatus}`,
+      );
+    }
+    process.exit(0);
   }
 
   if (command === "siem") {
