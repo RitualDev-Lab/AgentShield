@@ -852,7 +852,14 @@ export function installOsFleetScheduler(
 ): OsSchedulerInstallResult {
   const targetPlatform = options.platformOverride || platform();
   const intervalMin = Math.max(5, Math.min(1440, Math.floor(options.intervalMinutes ?? 30)));
-  const cmd = options.binaryCommand || "agentshield fleet-daemon --once --all-users --quiet";
+  const execBase = basename(process.execPath || "").toLowerCase();
+  const isStandaloneBinary =
+    Boolean(execBase) &&
+    !execBase.startsWith("node") &&
+    !execBase.startsWith("bun") &&
+    !execBase.startsWith("tsx");
+  const resolvedBin = isStandaloneBinary ? `"${process.execPath}"` : "agentshield";
+  const cmd = options.binaryCommand || `${resolvedBin} fleet-daemon --once --all-users --quiet`;
   const dryRun = options.dryRun ?? false;
 
   if (targetPlatform === "win32") {

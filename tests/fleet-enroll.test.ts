@@ -221,4 +221,46 @@ describe("AgentShield Phase 2: Zero-Touch Fleet Enroll & Diagnostic Telemetry", 
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("builds self-contained standalone bundle plus WiX MSI, macOS PKG, and Linux DEB manifests", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const rootDir = join(import.meta.dirname, "..");
+    execFileSync(process.execPath, [join(rootDir, "scripts", "build-standalone.mjs")], {
+      cwd: rootDir,
+      stdio: "pipe",
+    });
+
+    const bundlePath = join(rootDir, "dist-installers", "agentshield.cjs");
+    const verOut = execFileSync(process.execPath, [bundlePath, "--version"], {
+      encoding: "utf8",
+    }).trim();
+    assert.ok(verOut.length >= 5);
+
+    const wxs = readFileSync(
+      join(rootDir, "dist-installers", "windows", "RitualDevShield.wxs"),
+      "utf8",
+    );
+    assert.ok(wxs.includes('Property Id="ORG_ID"'));
+    assert.ok(wxs.includes('Property Id="ENROLL_TOKEN"'));
+    assert.ok(wxs.includes("fleet-enroll --all-users --quiet"));
+    assert.ok(wxs.includes("fleet-daemon install --quiet"));
+
+    const macPost = readFileSync(
+      join(rootDir, "dist-installers", "macos", "scripts", "postinstall"),
+      "utf8",
+    );
+    assert.ok(macPost.includes("/Library/Managed Preferences/in.ritualdev.agentshield.plist"));
+    assert.ok(macPost.includes("/usr/local/bin/agentshield fleet-enroll --all-users --quiet"));
+
+    const debCtrl = readFileSync(
+      join(rootDir, "dist-installers", "linux-amd64", "DEBIAN", "control"),
+      "utf8",
+    );
+    assert.ok(debCtrl.includes("Package: ritualdev-agentshield"));
+    const debPost = readFileSync(
+      join(rootDir, "dist-installers", "linux-amd64", "DEBIAN", "postinst"),
+      "utf8",
+    );
+    assert.ok(debPost.includes("fleet-daemon install --quiet"));
+  });
 });
