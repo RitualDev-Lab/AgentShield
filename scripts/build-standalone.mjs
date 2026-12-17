@@ -27,9 +27,9 @@ function generateWixSource(ver) {
     <MajorUpgrade DowngradeErrorMessage="A newer version of RitualDev AgentShield is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
-    <Property Id="ORG_ID" Value="UNCONFIGURED" />
-    <Property Id="ENROLL_TOKEN" Value="" Hidden="yes" />
-    <Property Id="ENDPOINT" Value="https://shield.ritualdev.in" />
+    <Property Id="ORG_ID" Value="UNCONFIGURED" Secure="yes" />
+    <Property Id="ENROLL_TOKEN" Value="UNCONFIGURED" Hidden="yes" Secure="yes" />
+    <Property Id="ENDPOINT" Value="https://shield.ritualdev.in" Secure="yes" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
@@ -46,7 +46,7 @@ function generateWixSource(ver) {
 
     <CustomAction Id="WriteMdmEnrollJson"
                   Directory="INSTALLFOLDER"
-                  ExeCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -Command &quot;New-Item -ItemType Directory -Force -Path ($env:ProgramData + '\\RitualDev') | Out-Null; if ('[ORG_ID]' -ne 'UNCONFIGURED' -and '[ENROLL_TOKEN]' -ne '') { @{ orgId='[ORG_ID]'; token='[ENROLL_TOKEN]'; endpoint='[ENDPOINT]'; managedBy='msi-intune' } | ConvertTo-Json | Set-Content -Path ($env:ProgramData + '\\RitualDev\\enroll.json') -Encoding UTF8 }&quot;"
+                  ExeCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -Command &quot;New-Item -ItemType Directory -Force -Path ($env:ProgramData + '\\RitualDev') | Out-Null; if ('[ORG_ID]' -ne 'UNCONFIGURED' -and '[ENROLL_TOKEN]' -ne 'UNCONFIGURED') { @{ orgId='[ORG_ID]'; token='[ENROLL_TOKEN]'; endpoint='[ENDPOINT]'; managedBy='msi-intune' } | ConvertTo-Json | Set-Content -Path ($env:ProgramData + '\\RitualDev\\enroll.json') -Encoding UTF8 }&quot;"
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore" />
@@ -66,7 +66,7 @@ function generateWixSource(ver) {
                   Return="ignore" />
 
     <InstallExecuteSequence>
-      <Custom Action="WriteMdmEnrollJson" After="InstallFiles">NOT Installed AND ORG_ID &lt;&gt; "UNCONFIGURED" AND ENROLL_TOKEN &lt;&gt; ""</Custom>
+      <Custom Action="WriteMdmEnrollJson" After="InstallFiles">NOT Installed AND ORG_ID &lt;&gt; "UNCONFIGURED" AND ENROLL_TOKEN &lt;&gt; "UNCONFIGURED"</Custom>
       <Custom Action="RunFleetEnroll" After="WriteMdmEnrollJson">NOT Installed</Custom>
       <Custom Action="InstallFleetDaemon" After="RunFleetEnroll">NOT Installed</Custom>
     </InstallExecuteSequence>
