@@ -1,0 +1,209 @@
+name: Build Standalone Installers (.msi / .pkg / .deb)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  build-windows:
+    name: Windows Binary & MSI (x64)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies & build standalone bundle
+        run: |
+          pnpm install --frozen-lockfile
+          node scripts/build-standalone.mjs
+
+      - name: Setup Bun Compiler
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+
+      - name: Compile agentshield-windows-x64.exe & smoke-test
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          bun build --compile --minify --target=bun-windows-x64 dist-installers/agentshield.cjs --outfile dist-installers/windows/agentshield.exe
+          Copy-Item dist-installers/windows/agentshield.exe release-assets/agentshield-windows-x64.exe
+          & .\release-assets\agentshield-windows-x64.exe --version
+          & .\release-assets\agentshield-windows-x64.exe fleet-enroll --dry-run --json | Out-Null
+
+      - name: Package MSI with WiX Toolset
+        shell: pwsh
+        run: |
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $wixBin = "$env:WIX\bin"
+          if (-not (Test-Path "$wixBin\candle.exe")) { $wixBin = "C:\Program Files (x86)\WiX Toolset v3.14\bin" }
+          if (-not (Test-Path "$wixBin\candle.exe")) { $wixBin = "C:\Program Files (x86)\WiX Toolset v3.11\bin" }
+          if (Test-Path "$wixBin\candle.exe") {
+            & "$wixBin\candle.exe" -nologo -arch x64 -out dist-installers\windows\RitualDevShield.wixobj dist-installers\windows\RitualDevShield.wxs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & "$wixBin\light.exe" -nologo -out "release-assets\RitualDevShield-$ver-windows-x64.msi" -b dist-installers\windows dist-installers\windows\RitualDevShield.wixobj
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Warning "WiX v3 binaries not found on runner; emitting portable ZIP alongside .exe"
+            Compress-Archive -Path release-assets\agentshield-windows-x64.exe -DestinationPath "release-assets\agentshield-$ver-windows-x64.zip"
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installers
+          path: release-assets/*
+
+  build-macos:
+    name: macOS Universal Binary & PKG
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies & build standalone bundle
+        run: |
+          pnpm install --frozen-lockfile
+          node scripts/build-standalone.mjs
+
+      - name: Setup Bun Compiler
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+
+      - name: Compile Universal macOS binary, smoke-test & build .pkg
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p release-assets dist-installers/macos/payload/usr/local/bin
+          bun build --compile --minify --target=bun-darwin-arm64 dist-installers/agentshield.cjs --outfile dist-installers/agentshield-arm64
+          bun build --compile --minify --target=bun-darwin-x64 dist-installers/agentshield.cjs --outfile dist-installers/agentshield-x64
+          lipo -create -output dist-installers/macos/payload/usr/local/bin/agentshield dist-installers/agentshield-arm64 dist-installers/agentshield-x64
+          chmod 755 dist-installers/macos/payload/usr/local/bin/agentshield
+          dist-installers/macos/payload/usr/local/bin/agentshield --version
+          dist-installers/macos/payload/usr/local/bin/agentshield fleet-enroll --dry-run --json >/dev/null
+          cp dist-installers/agentshield-arm64 release-assets/agentshield-darwin-arm64
+          cp dist-installers/agentshield-x64 release-assets/agentshield-darwin-x64
+          pkgbuild \
+            --root dist-installers/macos/payload \
+            --scripts dist-installers/macos/scripts \
+            --identifier in.ritualdev.agentshield \
+            --version "$VERSION" \
+            --install-location / \
+            dist-installers/macos/agentshield-component.pkg
+          productbuild \
+            --distribution dist-installers/macos/Distribution.xml \
+            --package-path dist-installers/macos \
+            "release-assets/RitualDevShield-${VERSION}-macos-universal.pkg"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-installers
+          path: release-assets/*
+
+  build-linux:
+    name: Linux Binary & .deb (amd64 / arm64)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies & build standalone bundle
+        run: |
+          pnpm install --frozen-lockfile
+          node scripts/build-standalone.mjs
+
+      - name: Setup Bun Compiler
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+
+      - name: Compile Linux binaries, smoke-test & build .deb packages
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p release-assets
+          for pair in "x64:amd64" "arm64:arm64"; do
+            bun_arch="${pair%%:*}"
+            deb_arch="${pair##*:}"
+            root="dist-installers/linux-${deb_arch}"
+            mkdir -p "${root}/usr/local/bin"
+            bun build --compile --minify --target="bun-linux-${bun_arch}" dist-installers/agentshield.cjs --outfile "${root}/usr/local/bin/agentshield"
+            chmod 755 "${root}/usr/local/bin/agentshield"
+            if [ "$bun_arch" = "x64" ]; then
+              "${root}/usr/local/bin/agentshield" --version
+              "${root}/usr/local/bin/agentshield" fleet-enroll --dry-run --json >/dev/null
+            fi
+            cp "${root}/usr/local/bin/agentshield" "release-assets/agentshield-linux-${bun_arch}"
+            dpkg-deb --build "${root}" "release-assets/ritualdev-agentshield_${VERSION}_${deb_arch}.deb"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-installers
+          path: release-assets/*
+
+  publish-installers:
+    name: Attach Standalone Installers to Release
+    needs: [build-windows, build-macos, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download installer artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: merged-assets
+          merge-multiple: true
+
+      - name: Compute SHA-256 Checksums
+        run: |
+          cd merged-assets
+          sha256sum * > SHA256SUMS-installers.txt
+
+      - name: Attach Installers & Checksums to GitHub Release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          generate_release_notes: true
+          files: |
+            merged-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
