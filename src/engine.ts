@@ -42,6 +42,21 @@ export class AgentShieldEngine {
 
     const activePatterns = [...this.patterns, ...(options.customPatterns || [])];
 
+    // Collect pre-existing AgentShield redaction placeholders so scan -> redact -> scan
+    // remains idempotent and never re-flags or double-wraps placeholder tokens.
+    const existingPlaceholderRanges: Array<{ start: number; end: number }> = [];
+    const placeholderRx = /\[(?:AGENT_SHIELD|AGENTSHIELD_REDACTED):[A-Z0-9_]+:[^\]]+\]/g;
+    let phMatch = placeholderRx.exec(text);
+    while (phMatch !== null) {
+      existingPlaceholderRanges.push({
+        start: phMatch.index,
+        end: phMatch.index + phMatch[0].length,
+      });
+      phMatch = placeholderRx.exec(text);
+    }
+    const overlapsExistingPlaceholder = (start: number, end: number): boolean =>
+      existingPlaceholderRanges.some((r) => start < r.end && end > r.start);
+
     // 1. Pattern-based detection
     for (const pattern of activePatterns) {
       // Ensure global flag 'g' is present to prevent zero-length match infinite loops
@@ -72,6 +87,11 @@ export class AgentShieldEngine {
         const secretOffset = match[1] ? match[0].indexOf(rawSecret) : 0;
         const tokenStart = match.index + (secretOffset >= 0 ? secretOffset : 0);
         const tokenEnd = tokenStart + rawSecret.length;
+
+        if (overlapsExistingPlaceholder(tokenStart, tokenEnd)) {
+          match = regex.exec(text);
+          continue;
+        }
 
         // Calculate line and column at the actual secret token start
         const preMatch = text.substring(0, tokenStart);
@@ -129,6 +149,11 @@ export class AgentShieldEngine {
           const candidateOffset = tokenMatch[0].indexOf(candidate);
           const tokenStart = tokenMatch.index + (candidateOffset >= 0 ? candidateOffset : 0);
           const tokenEnd = tokenStart + candidate.length;
+
+          if (overlapsExistingPlaceholder(tokenStart, tokenEnd)) {
+            tokenMatch = tokenRegex.exec(text);
+            continue;
+          }
 
           const preMatch = text.substring(0, tokenStart);
           const line = preMatch.split("\n").length;

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { describe } from "node:test";
+import { runDiagnostics } from "../src/dx.js";
 import { AgentShieldEngine } from "../src/engine.js";
 import { buildRemediationAdvice, scanWorkspaceTarget } from "../src/scan-workspace.js";
 
@@ -96,6 +97,63 @@ describe("Workspace Directory Scan, Deduplication & Remediation UX", () => {
       assert.ok(run.stdout.includes("Next steps to protect your workspace:"));
       assert.ok(run.stdout.includes("Rotate the exposed Stripe key"));
       assert.ok(!run.stdout.includes("51AbCdEf"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("scan -> redact -> scan does not re-flag AgentShield tokens and catches DB_PASS_TOKEN with symbols", () => {
+    const engine = new AgentShieldEngine();
+    const passVal = ["Tr9#mK2$", "pL8!xQ5@", "vN4wZ"].join("");
+    const envVarRef = ["$MY", "_SECRET_REF"].join("");
+    const sample = `DB_PASS_TOKEN=${passVal}\nSAFE_REF=${envVarRef}\n`;
+
+    const first = engine.scanAndRedact(sample);
+    assert.strictEqual(first.hasSecrets, true);
+    assert.strictEqual(first.totalFound, 1);
+    assert.ok(!first.sanitizedText.includes(passVal));
+    assert.ok(first.sanitizedText.includes(envVarRef));
+
+    const second = engine.scanAndRedact(first.sanitizedText);
+    assert.strictEqual(second.hasSecrets, false);
+    assert.strictEqual(second.totalFound, 0);
+    assert.strictEqual(second.sanitizedText, first.sanitizedText);
+  });
+
+  test("exec strips -- separator, init-* honor --dry-run, and diagnostics have no mojibake", () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentshield-cli-fixes-"));
+    try {
+      writeFileSync(join(dir, "index.js"), 'console.log("exec_ok");\n', "utf8");
+      const cliPath = join(process.cwd(), "dist", "cli.js");
+
+      const execRun = spawnSync(
+        process.execPath,
+        [cliPath, "exec", "--", "node", "index.js"],
+        { cwd: dir, encoding: "utf8", env: { ...process.env, AGENTSHIELD_AIR_GAPPED: "1" } },
+      );
+      assert.strictEqual(execRun.status, 0);
+      assert.ok(execRun.stdout.includes("exec_ok"));
+
+      const claudeDry = spawnSync(
+        process.execPath,
+        [cliPath, "init-claude", "--dry-run"],
+        { cwd: dir, encoding: "utf8", env: { ...process.env, AGENTSHIELD_AIR_GAPPED: "1" } },
+      );
+      assert.strictEqual(claudeDry.status, 0);
+      assert.strictEqual(existsSync(join(dir, ".claude")), false);
+
+      const cursorDry = spawnSync(
+        process.execPath,
+        [cliPath, "init-cursor", "--dry-run"],
+        { cwd: dir, encoding: "utf8", env: { ...process.env, AGENTSHIELD_AIR_GAPPED: "1" } },
+      );
+      assert.strictEqual(cursorDry.status, 0);
+      assert.strictEqual(existsSync(join(dir, ".cursor")), false);
+
+      const diag = runDiagnostics(dir);
+      for (const chk of diag.checks) {
+        assert.ok(!chk.detail.includes("\u00e2\u20ac"), `Mojibake in detail: ${chk.detail}`);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
