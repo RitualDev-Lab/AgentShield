@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-18
+
+### Fixed
+- **CLI `exec --` Delimiter & Dry-Run Parity (`src/cli.ts`)**: Strip leading `--` argument separator in `exec`/`run`, isolate CLI `--version`/`--help` parsing to flags before `--`, honor `--dry-run` without writing files in `init-claude` and `init-cursor`, and exit cleanly in `init-cursor`.
+- **Dual-Stack IPv4-First Networking & Air-Gapped Startup (`src/cli.ts`, `src/remote-policy.ts`)**: Default Node DNS resolution to `ipv4first`, skip remote policy HTTP calls in `--air-gapped` mode and local-only utility commands (`demo`, `benchmark`, `badge`, `init*`, `diagnostics`, `integrations`, `migrate`, `bounty-verify`), avoiding 8-second IPv6 timeouts.
+- **Redactor Idempotency & Symbolic Password Detection (`src/engine.ts`, `src/patterns.ts`)**: Skip already-redacted `[AGENT_SHIELD:...]` / `[AGENTSHIELD_REDACTED:...]` spans so `scan -> redact -> scan` never double-wraps tokens, and expand `generic-secret-assignment` to cover `*_PASS_TOKEN` and mid-value symbols such as `$` while keeping `$ENV_VAR` references excluded.
+- **Diagnostics Encoding (`src/dx.ts`)**: Fixed UTF-8 em-dash mojibake in `audit-only` onboarding template and `agentshield-config` diagnostic strings.
+
 ## [0.2.9] - 2026-12-18
 
 ### Fixed

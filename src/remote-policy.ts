@@ -1,8 +1,15 @@
 import { createHmac, verify as cryptoVerify, timingSafeEqual } from "node:crypto";
+import { setDefaultResultOrder } from "node:dns";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentShieldConfig, PolicyCustomPattern } from "./config.js";
+
+try {
+  setDefaultResultOrder("ipv4first");
+} catch {
+  // Ignore on runtimes without dns.setDefaultResultOrder
+}
 
 export interface RemotePolicyCredentials {
   orgId: string;
@@ -373,6 +380,30 @@ export async function fetchRemotePolicy(
   const activeCreds = creds || loadCredentials();
   if (!activeCreds?.orgId || !activeCreds?.token) {
     return { policy: null, isCached: false };
+  }
+
+  const isAirGapped =
+    process.env.AGENTSHIELD_AIR_GAPPED === "1" || process.env.RITUAL_AIR_GAPPED === "1";
+  if (isAirGapped) {
+    const cached =
+      options.offlineFallback !== false
+        ? getCachedRemotePolicy(undefined, {
+            signingSecret:
+              options.signingSecret ||
+              activeCreds.signingSecret ||
+              process.env.AGENTSHIELD_POLICY_SECRET,
+            publicKeyPem:
+              options.publicKeyPem ||
+              activeCreds.publicKeyPem ||
+              process.env.AGENTSHIELD_POLICY_PUBLIC_KEY,
+            requireSignature: options.requireSignature,
+          })
+        : null;
+    return {
+      policy: cached,
+      isCached: Boolean(cached),
+      error: "air-gapped mode enabled",
+    };
   }
 
   const endpoint = (activeCreds.endpoint || "https://shield.ritualdev.in").replace(/\/$/, "");

@@ -1,7 +1,14 @@
 #!/usr/bin/env node
+import { setDefaultResultOrder } from "node:dns";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { platform } from "node:os";
 import { join } from "node:path";
+
+try {
+  setDefaultResultOrder("ipv4first");
+} catch {
+  // Ignore on runtimes without dns.setDefaultResultOrder
+}
 import { loadConfig, parseCustomPatterns } from "./config.js";
 import { AgentShieldEngine } from "./engine.js";
 import {
@@ -97,8 +104,10 @@ Options:
 async function main() {
   const args = process.argv.slice(2);
   const command = args[0];
+  const doubleDashIdx = args.indexOf("--");
+  const cliFlags = doubleDashIdx === -1 ? args : args.slice(0, doubleDashIdx);
 
-  if (args.includes("--air-gapped")) {
+  if (cliFlags.includes("--air-gapped")) {
     process.env.AGENTSHIELD_AIR_GAPPED = "1";
     process.env.RITUAL_AIR_GAPPED = "1";
   }
@@ -107,8 +116,8 @@ async function main() {
     command === "--version" ||
     command === "-v" ||
     command === "version" ||
-    args.includes("--version") ||
-    args.includes("-v")
+    cliFlags.includes("--version") ||
+    cliFlags.includes("-v")
   ) {
     console.log(AGENTSHIELD_VERSION);
     process.exit(0);
@@ -124,8 +133,8 @@ async function main() {
     !command ||
     command === "--help" ||
     command === "-h" ||
-    args.includes("--help") ||
-    args.includes("-h")
+    cliFlags.includes("--help") ||
+    cliFlags.includes("-h")
   ) {
     printHelp();
     process.exit(0);
@@ -1050,10 +1059,23 @@ Direct verification link:
 
   // Load configuration from local workspace and overlay remote enterprise policy
   const localConfig = loadConfig(process.cwd());
+  const LOCAL_ONLY_COMMANDS = new Set([
+    "demo",
+    "benchmark",
+    "badge",
+    "bounty-verify",
+    "init",
+    "init-claude",
+    "init-cursor",
+    "diagnostics",
+    "doctor2",
+    "integrations",
+    "migrate",
+  ]);
   const creds = loadCredentials();
   let remotePolicy = null;
-  if (creds?.orgId) {
-    const remoteRes = await fetchRemotePolicy(creds, { timeoutMs: 8000 });
+  if (creds?.orgId && !LOCAL_ONLY_COMMANDS.has(command)) {
+    const remoteRes = await fetchRemotePolicy(creds, { timeoutMs: 5000 });
     remotePolicy = remoteRes.policy;
   }
   const config = mergeRemotePolicyIntoConfig(localConfig, remotePolicy);
@@ -1254,20 +1276,26 @@ Direct verification link:
     // Intercept agent command execution using streaming stdio interceptor
     const rawArgs = args.slice(1);
     const cmdTokens: string[] = [];
+    let pastDoubleDash = false;
     for (let i = 0; i < rawArgs.length; i++) {
       const arg = rawArgs[i];
+      if (!pastDoubleDash && arg === "--") {
+        pastDoubleDash = true;
+        continue;
+      }
       if (
-        arg === "--kernel" ||
-        arg.startsWith("--kernel=") ||
-        arg === "--claude-hook" ||
-        arg === "--require-isolation" ||
-        arg === "--strict-isolation" ||
-        arg === "--air-gapped" ||
-        arg.startsWith("--style=")
+        !pastDoubleDash &&
+        (arg === "--kernel" ||
+          arg.startsWith("--kernel=") ||
+          arg === "--claude-hook" ||
+          arg === "--require-isolation" ||
+          arg === "--strict-isolation" ||
+          arg === "--air-gapped" ||
+          arg.startsWith("--style="))
       ) {
         continue;
       }
-      if (arg === "--style") {
+      if (!pastDoubleDash && arg === "--style") {
         i++; // skip flag value
         continue;
       }
@@ -1647,9 +1675,6 @@ Direct verification link:
   } else if (command === "init-claude") {
     const { mkdirSync } = await import("node:fs");
     const claudeDir = join(process.cwd(), ".claude");
-    if (!existsSync(claudeDir)) {
-      mkdirSync(claudeDir, { recursive: true });
-    }
     const settingsPath = join(claudeDir, "settings.json");
     const claudeConfig = {
       hooks: {
@@ -1661,17 +1686,22 @@ Direct verification link:
         ],
       },
     };
-    writeFileSync(settingsPath, JSON.stringify(claudeConfig, null, 2), "utf8");
     printBanner();
+    if (args.includes("--dry-run")) {
+      console.log(`🧪 [Dry-run] Would write Claude Code hook configuration to: ${settingsPath}`);
+      console.log(JSON.stringify(claudeConfig, null, 2));
+      process.exit(0);
+    }
+    if (!existsSync(claudeDir)) {
+      mkdirSync(claudeDir, { recursive: true });
+    }
+    writeFileSync(settingsPath, JSON.stringify(claudeConfig, null, 2), "utf8");
     console.log(`✅ [Claude Code] Hook configuration created at: ${settingsPath}`);
     console.log("   Agent bash commands will now be automatically intercepted by AgentShield.\n");
     process.exit(0);
   } else if (command === "init-cursor") {
     const { mkdirSync } = await import("node:fs");
     const cursorDir = join(process.cwd(), ".cursor");
-    if (!existsSync(cursorDir)) {
-      mkdirSync(cursorDir, { recursive: true });
-    }
     const rulesPath = join(cursorDir, "rules.json");
     const cursorConfig = {
       version: 1,
@@ -1681,10 +1711,19 @@ Direct verification link:
         sensitivePatterns: [".env*", "*.pem", "id_rsa*", "*.key"],
       },
     };
-    writeFileSync(rulesPath, JSON.stringify(cursorConfig, null, 2), "utf8");
     printBanner();
+    if (args.includes("--dry-run")) {
+      console.log(`🧪 [Dry-run] Would write Cursor / Windsurf protection rules to: ${rulesPath}`);
+      console.log(JSON.stringify(cursorConfig, null, 2));
+      process.exit(0);
+    }
+    if (!existsSync(cursorDir)) {
+      mkdirSync(cursorDir, { recursive: true });
+    }
+    writeFileSync(rulesPath, JSON.stringify(cursorConfig, null, 2), "utf8");
     console.log(`✅ [Cursor / Windsurf] Protection rules written to: ${rulesPath}`);
     console.log("   AI agent workspace boundaries and credential paths are protected.\n");
+    process.exit(0);
   } else if (command === "badge") {
     const toolName = args.filter((a) => !a.startsWith("--"))[1];
     if (!toolName) {

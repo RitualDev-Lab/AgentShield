@@ -130,7 +130,7 @@ export const CONFIG_TEMPLATES: Record<string, ConfigTemplate> = {
   },
   "audit-only": {
     id: "audit-only",
-    description: "Observe everything, block nothing â€” safe rollout starting point.",
+    description: "Observe everything, block nothing — safe rollout starting point.",
     config: {
       version: 2,
       enforcement: { mode: "audit-only" },
@@ -168,7 +168,7 @@ export function recommendTemplate(project: DetectedProject): string {
 
 /**
  * Plan (and in normal/debug mode, describe the writes of) onboarding.
- * Pure planning: no files are written by this function in any mode â€”
+ * Pure planning: no files are written by this function in any mode —
  * callers apply `generatedConfig` / adapter configs themselves, which
  * keeps dry-run honest and normal mode explicit.
  */
@@ -294,13 +294,13 @@ export function runDiagnostics(root: string, now: number = Date.now()): Diagnost
     try {
       const parsed = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
       const migrated = migrateConfig(parsed);
-      add("agentshield-config", parsed.version === 2 ? "pass" : "warn", parsed.version === 2 ? "v2 config" : `config is v${String(parsed.version ?? "?")} â€” migration available (agentshield migrate)`);
+      add("agentshield-config", parsed.version === 2 ? "pass" : "warn", parsed.version === 2 ? "v2 config" : `config is v${String(parsed.version ?? "?")} — migration available (agentshield migrate)`);
       void migrated;
     } catch {
-      add("agentshield-config", "fail", ".agentshield.json is not valid JSON â€” restore from backup or regenerate (agentshield init)");
+      add("agentshield-config", "fail", ".agentshield.json is not valid JSON — restore from backup or regenerate (agentshield init)");
     }
   } else {
-    add("agentshield-config", "warn", "no .agentshield.json â€” run `agentshield init` or the onboarding wizard");
+    add("agentshield-config", "warn", "no .agentshield.json — run `agentshield init` or the onboarding wizard");
   }
 
   add("sdk-compatibility", "pass", `api ${API_VERSION}; sdks: ${Object.entries(SDK_COMPATIBILITY).map(([k, v]) => `${k}>=${v.minServerVersion}`).join(", ")}`);

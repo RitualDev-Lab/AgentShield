@@ -42,6 +42,33 @@ export class AgentShieldEngine {
 
     const activePatterns = [...this.patterns, ...(options.customPatterns || [])];
 
+    // Collect pre-existing AgentShield redaction placeholders in linear time so
+    // scan -> redact -> scan stays idempotent without re-flagging placeholder tokens.
+    const existingPlaceholderRanges: Array<{ start: number; end: number }> = [];
+    for (const prefix of ["[AGENT_SHIELD:", "[AGENTSHIELD_REDACTED:"]) {
+      let pos = text.indexOf(prefix);
+      while (pos !== -1) {
+        const closeIdx = text.indexOf("]", pos + prefix.length);
+        if (closeIdx === -1) break;
+        const body = text.slice(pos + prefix.length, closeIdx);
+        const colonIdx = body.indexOf(":");
+        if (
+          colonIdx > 0 &&
+          colonIdx < body.length - 1 &&
+          !body.includes("\n") &&
+          !body.includes("\r") &&
+          !body.includes("[")
+        ) {
+          existingPlaceholderRanges.push({ start: pos, end: closeIdx + 1 });
+          pos = text.indexOf(prefix, closeIdx + 1);
+        } else {
+          pos = text.indexOf(prefix, pos + prefix.length);
+        }
+      }
+    }
+    const overlapsExistingPlaceholder = (start: number, end: number): boolean =>
+      existingPlaceholderRanges.some((r) => start < r.end && end > r.start);
+
     // 1. Pattern-based detection
     for (const pattern of activePatterns) {
       // Ensure global flag 'g' is present to prevent zero-length match infinite loops
@@ -72,6 +99,11 @@ export class AgentShieldEngine {
         const secretOffset = match[1] ? match[0].indexOf(rawSecret) : 0;
         const tokenStart = match.index + (secretOffset >= 0 ? secretOffset : 0);
         const tokenEnd = tokenStart + rawSecret.length;
+
+        if (overlapsExistingPlaceholder(tokenStart, tokenEnd)) {
+          match = regex.exec(text);
+          continue;
+        }
 
         // Calculate line and column at the actual secret token start
         const preMatch = text.substring(0, tokenStart);
@@ -129,6 +161,11 @@ export class AgentShieldEngine {
           const candidateOffset = tokenMatch[0].indexOf(candidate);
           const tokenStart = tokenMatch.index + (candidateOffset >= 0 ? candidateOffset : 0);
           const tokenEnd = tokenStart + candidate.length;
+
+          if (overlapsExistingPlaceholder(tokenStart, tokenEnd)) {
+            tokenMatch = tokenRegex.exec(text);
+            continue;
+          }
 
           const preMatch = text.substring(0, tokenStart);
           const line = preMatch.split("\n").length;
