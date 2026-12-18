@@ -19,6 +19,7 @@ export interface DetectedSecret {
   column: number;
   entropy?: number;
   file?: string;
+  preview?: string;
 }
 
 export interface ScanOptions {

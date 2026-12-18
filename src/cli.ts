@@ -17,6 +17,7 @@ import {
   mergeRemotePolicyIntoConfig,
   saveCredentials,
 } from "./remote-policy.js";
+import { buildRemediationAdvice, scanWorkspaceTarget } from "./scan-workspace.js";
 import type { DetectedSecret, ScanOptions } from "./types.js";
 import { AGENTSHIELD_VERSION } from "./version.js";
 
@@ -35,7 +36,7 @@ Usage:
   npx @ritualdev-lab/agentshield up [--config ritual.policy.yaml] [--dry-run] Boot unified 3-layer stack (AgentShield + DBShield + SkillPrism)
   npx @ritualdev-lab/agentshield demo                   Run 10-second live attack & redaction demo
   npx @ritualdev-lab/agentshield doctor [--json]        Diagnose OS sandbox (Landlock/bwrap/Seatbelt/DPAPI) & Ed25519 keys
-  npx @ritualdev-lab/agentshield scan <file-path>       Scan a file for leaked secrets
+  npx @ritualdev-lab/agentshield scan <path> [--include-lockfiles] Scan a file or directory for leaked secrets
   npx @ritualdev-lab/agentshield redact <file-path>     Redact secrets and print sanitized text
   npx @ritualdev-lab/agentshield stream                 Redact secrets from piped stdin (for terminal hooks)
   npx @ritualdev-lab/agentshield exec <command>         Safely sandbox & intercept agent bash command
@@ -85,6 +86,7 @@ Options:
   --sarif <filePath>                     Export findings in OASIS SARIF 2.1.0 format
   --format <cef|json|syslog>             SIEM log output format
   --style <token|hash|asterisk>          Redaction format (default: token)
+  --include-lockfiles                    Scan lockfiles (package-lock.json, pnpm-lock.yaml, yarn.lock, Cargo.lock)
   --labs, --experimental                 Enable experimental labs & enterprise control plane features
   --json                                 Output findings in structured JSON
   --version, -v                          Show version number
@@ -1088,35 +1090,9 @@ Direct verification link:
       process.exit(1);
     }
 
-    let content = "";
-    if (statSync(targetFile).isDirectory()) {
-      const files: string[] = [];
-      const walk = (dir: string) => {
-        try {
-          for (const entry of readdirSync(dir, { withFileTypes: true })) {
-            if (entry.name === ".git" || entry.name === "node_modules" || entry.name === "dist")
-              continue;
-            const full = join(dir, entry.name);
-            if (entry.isDirectory()) walk(full);
-            else if (entry.isFile()) files.push(full);
-          }
-        } catch {}
-      };
-      walk(targetFile);
-      content = files
-        .map((f) => {
-          try {
-            return `// FILE: ${f}\n${readFileSync(f, "utf8")}`;
-          } catch {
-            return "";
-          }
-        })
-        .join("\n\n");
-    } else {
-      content = readFileSync(targetFile, "utf8");
-    }
     const isJson = args.includes("--json");
     const includeRaw = args.includes("--include-raw");
+    const includeLockfiles = args.includes("--include-lockfiles");
 
     if (includeRaw) {
       console.warn(
@@ -1124,9 +1100,10 @@ Direct verification link:
       );
     }
 
-    const result = engine.scanAndRedact(content, {
+    const result = scanWorkspaceTarget(engine, targetFile, {
       ...scanOptions,
       includeRaw,
+      includeLockfiles,
     });
 
     if (command === "scan") {
@@ -1134,6 +1111,9 @@ Direct verification link:
         const safeOutput = {
           hasSecrets: result.hasSecrets,
           totalFound: result.totalFound,
+          filesScanned: result.filesScanned,
+          filesWithFindings: result.filesWithFindings,
+          skippedLockfiles: result.skippedLockfiles,
           findings: result.findings.map((f) => ({
             patternId: f.patternId,
             patternName: f.patternName,
@@ -1144,8 +1124,10 @@ Direct verification link:
             column: f.column,
             entropy: f.entropy,
             file: f.file,
+            preview: f.preview,
             ...(includeRaw ? { raw: f.raw } : {}),
           })),
+          remediation: result.hasSecrets ? buildRemediationAdvice(result.findings) : [],
           sanitizedText: result.sanitizedText,
         };
 
@@ -1153,19 +1135,34 @@ Direct verification link:
       } else {
         printBanner();
         if (!result.hasSecrets) {
-          console.log(`✅ [CLEAN] No secrets detected in '${targetFile}'.`);
+          console.log(
+            `✅ [CLEAN] No secrets detected in '${targetFile}' (${result.filesScanned} file(s) scanned).`,
+          );
+          if (result.skippedLockfiles.length > 0) {
+            console.log(
+              `ℹ️  Skipped ${result.skippedLockfiles.length} lockfile(s) (pass --include-lockfiles to scan them).`,
+            );
+          }
           process.exit(0);
         } else {
           console.log(
-            `🚨 [ALERT] Found ${result.totalFound} exposed secret(s) in '${targetFile}':\n`,
+            `🚨 [ALERT] Found ${result.totalFound} exposed secret(s) in '${targetFile}' (${result.filesWithFindings}/${result.filesScanned} file(s) affected):\n`,
           );
           for (const finding of result.findings) {
-            console.log(
-              `  • [${finding.severity.toUpperCase()}] ${finding.patternName} (Line ${finding.line}, Col ${finding.column})`,
-            );
-            console.log(`    Redacted: ${finding.redacted}`);
+            const loc = `${finding.file || targetFile}:${finding.line}:${finding.column}`;
+            console.log(`  • [${finding.severity.toUpperCase()}] ${finding.patternName}`);
+            console.log(`    ${loc}  ${finding.preview || finding.redacted}`);
           }
-          console.log("\n⚠️ To protect your workspace, redact or revoke these credentials.");
+          if (result.skippedLockfiles.length > 0) {
+            console.log(
+              `\nℹ️  Skipped ${result.skippedLockfiles.length} lockfile(s) (pass --include-lockfiles to scan them).`,
+            );
+          }
+          console.log("\n🛡️  Next steps to protect your workspace:");
+          const advice = buildRemediationAdvice(result.findings);
+          advice.forEach((step, idx) => {
+            console.log(`  ${idx + 1}. ${step}`);
+          });
           if (config?.auditOnly) {
             console.warn(
               "⚠️  [AgentShield Break-Glass] Audit-only mode active: findings logged without blocking exit.",

@@ -30,7 +30,11 @@ export class AgentShieldEngine {
    * Scans text content, detects known and unknown high-entropy secrets, and redacts them safely.
    */
   public scanAndRedact(text: string, options: ScanOptions = {}): ScanResult {
-    const findings: DetectedSecret[] = [];
+    const candidates: Array<{
+      finding: DetectedSecret;
+      tokenStart: number;
+      tokenEnd: number;
+    }> = [];
     const allowlist = new Set(options.allowlist || []);
     const entropyThreshold = options.entropyThreshold ?? 4.5;
     const detectedSecretsSet = new Set<string>();
@@ -65,27 +69,35 @@ export class AgentShieldEngine {
 
         detectedSecretsSet.add(rawSecret);
 
-        // Calculate line and column
-        const preMatch = text.substring(0, match.index);
+        const secretOffset = match[1] ? match[0].indexOf(rawSecret) : 0;
+        const tokenStart = match.index + (secretOffset >= 0 ? secretOffset : 0);
+        const tokenEnd = tokenStart + rawSecret.length;
+
+        // Calculate line and column at the actual secret token start
+        const preMatch = text.substring(0, tokenStart);
         const line = preMatch.split("\n").length;
         const lastNewline = preMatch.lastIndexOf("\n");
-        const column = lastNewline === -1 ? match.index + 1 : match.index - lastNewline;
+        const column = lastNewline === -1 ? tokenStart + 1 : tokenStart - lastNewline;
 
         const entropy = calculateShannonEntropy(rawSecret);
 
         // Generate deterministic 16-hex collision-resistant token
         const placeholder = this.getOrCreateRedactedToken(rawSecret, pattern.id, options.maskStyle);
 
-        findings.push({
-          patternId: pattern.id,
-          patternName: pattern.name,
-          category: pattern.category,
-          severity: pattern.severity,
-          raw: rawSecret,
-          redacted: placeholder,
-          line,
-          column,
-          entropy,
+        candidates.push({
+          tokenStart,
+          tokenEnd,
+          finding: {
+            patternId: pattern.id,
+            patternName: pattern.name,
+            category: pattern.category,
+            severity: pattern.severity,
+            raw: rawSecret,
+            redacted: placeholder,
+            line,
+            column,
+            entropy,
+          },
         });
 
         match = regex.exec(text);
@@ -114,10 +126,14 @@ export class AgentShieldEngine {
         if (isSecret) {
           detectedSecretsSet.add(candidate);
 
-          const preMatch = text.substring(0, tokenMatch.index);
+          const candidateOffset = tokenMatch[0].indexOf(candidate);
+          const tokenStart = tokenMatch.index + (candidateOffset >= 0 ? candidateOffset : 0);
+          const tokenEnd = tokenStart + candidate.length;
+
+          const preMatch = text.substring(0, tokenStart);
           const line = preMatch.split("\n").length;
           const lastNewline = preMatch.lastIndexOf("\n");
-          const column = lastNewline === -1 ? tokenMatch.index + 1 : tokenMatch.index - lastNewline;
+          const column = lastNewline === -1 ? tokenStart + 1 : tokenStart - lastNewline;
 
           const placeholder = this.getOrCreateRedactedToken(
             candidate,
@@ -125,22 +141,59 @@ export class AgentShieldEngine {
             options.maskStyle,
           );
 
-          findings.push({
-            patternId: "high-entropy-secret",
-            patternName: "Generic High-Entropy Secret",
-            category: "generic",
-            severity: "high",
-            raw: candidate,
-            redacted: placeholder,
-            line,
-            column,
-            entropy,
+          candidates.push({
+            tokenStart,
+            tokenEnd,
+            finding: {
+              patternId: "high-entropy-secret",
+              patternName: "Generic High-Entropy Secret",
+              category: "generic",
+              severity: "high",
+              raw: candidate,
+              redacted: placeholder,
+              line,
+              column,
+              entropy,
+            },
           });
         }
       }
 
       tokenMatch = tokenRegex.exec(text);
     }
+
+    // 3. Deduplicate overlapping token spans (prefer higher severity and specific rules over generic)
+    const severityRank: Record<DetectedSecret["severity"], number> = {
+      critical: 3,
+      high: 2,
+      medium: 1,
+    };
+    const isGenericRule = (patternId: string): boolean =>
+      patternId === "generic-secret-assignment" || patternId === "high-entropy-secret";
+
+    const prioritized = [...candidates].sort((a, b) => {
+      const sevDiff = severityRank[b.finding.severity] - severityRank[a.finding.severity];
+      if (sevDiff !== 0) return sevDiff;
+      const specDiff = Number(isGenericRule(a.finding.patternId)) - Number(isGenericRule(b.finding.patternId));
+      if (specDiff !== 0) return specDiff;
+      const lenDiff = b.tokenEnd - b.tokenStart - (a.tokenEnd - a.tokenStart);
+      if (lenDiff !== 0) return lenDiff;
+      return a.tokenStart - b.tokenStart;
+    });
+
+    const accepted: typeof candidates = [];
+    for (const candidate of prioritized) {
+      const overlaps = accepted.some(
+        (existing) =>
+          candidate.tokenStart < existing.tokenEnd && candidate.tokenEnd > existing.tokenStart,
+      );
+      if (!overlaps) {
+        accepted.push(candidate);
+      }
+    }
+
+    accepted.sort((a, b) => a.tokenStart - b.tokenStart);
+    const findings = accepted.map((item) => item.finding);
 
     // 3. Perform safe deterministic redactions
     // Sort descending by raw secret length to prevent shorter substrings colliding with longer tokens
