@@ -12,6 +12,7 @@ export * from "./version.js";
 export * from "./sidecar.js";
 export * from "./egress-filter.js";
 export * from "./surrogate.js";
+export * from "./scan-workspace.js";
 export * from "./top-monitor.js";
 export * from "./mcp-wrapper.js";
 
