@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-18
+
+### Added
+- **Zero-Touch Fleet Enrollment & Background Daemon (`src/fleet-enroll.ts`, `src/cli.ts`)**: Added `agentshield fleet-enroll [--all-users] [--dry-run] [--json] [--quiet]` to wire AI coding IDEs across all OS user profiles (Claude Code/Desktop, Cursor, Windsurf, Antigravity, VS Code Copilot, Cline/Roo, OpenCode, Codex) and report Shadow-AI tools, plus `agentshield fleet-daemon [--once | install]` with an offline JSONL telemetry spool (`~/.agentshield/telemetry-queue.jsonl`) and OS service registration (`windows-schtasks`, `macos-launchd`, `linux-systemd`).
+- **Standalone Native Installers (`scripts/build-standalone.mjs`, `.github/workflows/release-installers.yml`)**: Added self-contained single-binary builds (`dist-installers/agentshield.cjs` + Bun native executables) packaged as Windows WiX `.msi` (`ORG_ID`, `ENROLL_TOKEN`, `ENDPOINT` marked `Secure="yes"`), macOS universal `.pkg`, and Linux `.deb` (`amd64` / `arm64`) with `SHA256SUMS-installers.txt`.
+
 ## [0.2.7] - 2026-12-16
 
 ### Fixed
