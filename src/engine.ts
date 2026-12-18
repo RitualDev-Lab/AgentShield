@@ -42,17 +42,29 @@ export class AgentShieldEngine {
 
     const activePatterns = [...this.patterns, ...(options.customPatterns || [])];
 
-    // Collect pre-existing AgentShield redaction placeholders so scan -> redact -> scan
-    // remains idempotent and never re-flags or double-wraps placeholder tokens.
+    // Collect pre-existing AgentShield redaction placeholders in linear time so
+    // scan -> redact -> scan stays idempotent without re-flagging placeholder tokens.
     const existingPlaceholderRanges: Array<{ start: number; end: number }> = [];
-    const placeholderRx = /\[(?:AGENT_SHIELD|AGENTSHIELD_REDACTED):[A-Z0-9_]+:[^\]]+\]/g;
-    let phMatch = placeholderRx.exec(text);
-    while (phMatch !== null) {
-      existingPlaceholderRanges.push({
-        start: phMatch.index,
-        end: phMatch.index + phMatch[0].length,
-      });
-      phMatch = placeholderRx.exec(text);
+    for (const prefix of ["[AGENT_SHIELD:", "[AGENTSHIELD_REDACTED:"]) {
+      let pos = text.indexOf(prefix);
+      while (pos !== -1) {
+        const closeIdx = text.indexOf("]", pos + prefix.length);
+        if (closeIdx === -1) break;
+        const body = text.slice(pos + prefix.length, closeIdx);
+        const colonIdx = body.indexOf(":");
+        if (
+          colonIdx > 0 &&
+          colonIdx < body.length - 1 &&
+          !body.includes("\n") &&
+          !body.includes("\r") &&
+          !body.includes("[")
+        ) {
+          existingPlaceholderRanges.push({ start: pos, end: closeIdx + 1 });
+          pos = text.indexOf(prefix, closeIdx + 1);
+        } else {
+          pos = text.indexOf(prefix, pos + prefix.length);
+        }
+      }
     }
     const overlapsExistingPlaceholder = (start: number, end: number): boolean =>
       existingPlaceholderRanges.some((r) => start < r.end && end > r.start);
