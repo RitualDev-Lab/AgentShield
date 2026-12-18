@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-18
+
+### Fixed
+- **Per-File Workspace Scan, Span Deduplication & Remediation (`src/scan-workspace.ts`, `src/engine.ts`, `src/cli.ts`)**: `agentshield scan <dir>` now scans directory files individually with true relative `file:line:col` locations and single-line redacted previews, skips lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`) by default with `--include-lockfiles` opt-in, deduplicates overlapping token spans (keeping specific/higher-severity rules over generic assignments), and prints concrete finding-tailored next steps.
+
 ## [0.2.8] - 2026-12-18
 
 ### Added

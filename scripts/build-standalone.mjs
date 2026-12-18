@@ -14,7 +14,7 @@ function ensureDir(dir) {
 
 function generateWixSource(ver) {
   // Normalized 3-part MSI ProductVersion (Major.Minor.Patch)
-  const cleanVer = ver.replace(/[^0-9.]/g, "").split(".").slice(0, 3).join(".") || "0.2.8";
+  const cleanVer = ver.replace(/[^0-9.]/g, "").split(".").slice(0, 3).join(".") || "0.2.9";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*"
