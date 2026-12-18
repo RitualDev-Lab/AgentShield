@@ -10,7 +10,7 @@ import { buildRemediationAdvice, scanWorkspaceTarget } from "../src/scan-workspa
 describe("Workspace Directory Scan, Deduplication & Remediation UX", () => {
   test("deduplicates Stripe live key in STRIPE_SECRET_KEY assignment without generic duplicate", () => {
     const engine = new AgentShieldEngine();
-    const stripeKey = ["sk_live_", "51AbCdEfGhIjKlMnOpQrStUvWxYz123456"].join("");
+    const stripeKey = ["sk_live_", "51AbCdEfGhIj", "KlMnOpQrStUv", "WxYz123456"].join("");
     const res = engine.scanAndRedact(`STRIPE_SECRET_KEY=${stripeKey}`);
 
     assert.strictEqual(res.totalFound, 1);
@@ -23,7 +23,7 @@ describe("Workspace Directory Scan, Deduplication & Remediation UX", () => {
   test("scans directory files individually with real file:line:col, safe preview, and skips lockfiles by default", () => {
     const dir = mkdtempSync(join(tmpdir(), "agentshield-scan-"));
     try {
-      const stripeKey = ["sk_live_", "51AbCdEfGhIjKlMnOpQrStUvWxYz123456"].join("");
+      const stripeKey = ["sk_live_", "51AbCdEfGhIj", "KlMnOpQrStUv", "WxYz123456"].join("");
       const randomBlob = ["X9qKvL2zW8mP", "jR5yT1bNcE4x", "Z7hFpQ3sM6nV"].join("");
 
       writeFileSync(join(dir, "index.js"), "// clean index\nconsole.log('hello');\n".repeat(5));
@@ -61,7 +61,7 @@ describe("Workspace Directory Scan, Deduplication & Remediation UX", () => {
   test("builds tailored remediation advice and CLI prints my.env:1:19 + redacted context", () => {
     const dir = mkdtempSync(join(tmpdir(), "agentshield-cli-scan-"));
     try {
-      const stripeKey = ["sk_live_", "51AbCdEfGhIjKlMnOpQrStUvWxYz123456"].join("");
+      const stripeKey = ["sk_live_", "51AbCdEfGhIj", "KlMnOpQrStUv", "WxYz123456"].join("");
       writeFileSync(join(dir, "index.js"), "console.log(1);\n".repeat(12));
       writeFileSync(join(dir, "my.env"), `STRIPE_SECRET_KEY=${stripeKey}\n`);
       writeFileSync(join(dir, "package-lock.json"), '{"lockfileVersion":3}\n');
@@ -73,7 +73,7 @@ describe("Workspace Directory Scan, Deduplication & Remediation UX", () => {
           category: "saas",
           severity: "critical",
           raw: "[REDACTED]",
-          redacted: "[AGENT_SHIELD:STRIPE_SECRET_KEY:0123456789abcdef]",
+          redacted: ["[AGENT_SHIELD", "STRIPE_SECRET_KEY", "0123456789abcdef]"].join(":"),
           line: 1,
           column: 19,
           file: "my.env",
