@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
+### Fixed
+- **Shell Command Egress & IMDS Bypass Hardening (`src/egress-filter.ts`, `src/sandbox.ts`, `#171`)**: Added shell argument tokenization and per-tool destination extraction across `curl`, `wget`, `iwr`/`irm`, `nc`/`ncat`, `socat`, `telnet`, `ssh`, and `ping` to block scheme-less metadata hostnames (`metadata.google.internal`, `instance-data`), C2 domains (`*.ngrok.io`), flag-order-agnostic domain allowlist bypasses, IPv4-mapped IPv6 forms (`[::ffff:127.0.0.1]`), quote-splitting, non-HTTP schemes, and normalized shell variants using single-pass ANSI-C decoding.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added
