@@ -295,13 +295,15 @@ export class AgentCommandSandbox {
     }
 
     // Inspect network egress boundaries (metadata IMDS, loopback bypass, unapproved C2)
-    const egress = inspectCommandForEgress(command, opts.egressPolicy);
-    if (egress.isBlocked) {
-      return {
-        isBlocked: true,
-        reason: egress.reason,
-        category: "credential_exfiltration",
-      };
+    for (const cmdVariant of candidates) {
+      const egress = inspectCommandForEgress(cmdVariant, opts.egressPolicy);
+      if (egress.isBlocked) {
+        return {
+          isBlocked: true,
+          reason: egress.reason,
+          category: "credential_exfiltration",
+        };
+      }
     }
 
     return {

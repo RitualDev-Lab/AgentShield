@@ -247,7 +247,9 @@ export function buildRemediationAdvice(findings: DetectedSecret[]): string[] {
     rotations.push("Revoke and rotate the exposed cloud/SaaS API token(s).");
   }
   if (patternIds.has("private-key-block")) {
-    rotations.push("Revoke the exposed private cryptographic key and generate a replacement keypair.");
+    rotations.push(
+      "Revoke the exposed private cryptographic key and generate a replacement keypair.",
+    );
   }
   if (rotations.length === 0) {
     rotations.push("Rotate or revoke the exposed credential(s) if they are active secrets.");
@@ -262,11 +264,10 @@ export function buildRemediationAdvice(findings: DetectedSecret[]): string[] {
     );
   }
 
-  // 3. Agent & pre-commit protection
+  // 3. One-command Hard Deny Wall + AI IDE hook protection
   steps.push(
-    "Block AI coding agents from reading secrets & stop accidental commits:\n" +
-      "      npx @ritualdev-lab/agentshield init-claude   # or init-cursor / init\n" +
-      "      npx @ritualdev-lab/agentshield hook install",
+    "Block AI coding agents from reading secrets & install pre-commit + IDE hooks:\n" +
+      "      Run npx @ritualdev-lab/agentshield protect",
   );
 
   // 4. Safe redaction command for the concrete file

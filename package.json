@@ -1,6 +1,6 @@
 {
   "name": "@ritualdev-lab/agentshield",
-  "version": "0.2.10",
+  "version": "0.3.1",
   "mcpName": "io.github.RitualDev-Lab/agentshield",
   "description": "Secret redaction, surrogate masking & OS command sandbox for AI coding agents (CLI & MCP).",
   "type": "module",
@@ -84,11 +84,13 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "esbuild": ">=0.28.1"
+    "esbuild": ">=0.28.1",
+    "hono": ">=4.13.26"
   },
   "pnpm": {
     "overrides": {
-      "esbuild": ">=0.28.1"
+      "esbuild": ">=0.28.1",
+      "hono": ">=4.13.26"
     }
   }
 }
