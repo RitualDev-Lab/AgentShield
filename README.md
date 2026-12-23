@@ -32,6 +32,22 @@ npm install @ritualdev-lab/agentshield
 
 > Recorded directly from `npx @ritualdev-lab/agentshield demo` (see [`assets/demo.tape`](assets/demo.tape)): simulated Cursor `.env` exfiltration blocked, Stripe `sk_live_` secret redacted live, and technical secret-control assessment printed (`agentshield compliance`). Run `npm run benchmark` locally to measure redaction throughput on your machine.
 
+### Hard Enforcement: Deny Wall, Fake-Token Proxy & Blocked ROI (`stats`)
+
+Don't just warn after a scan — physically block AI tools from stealing secrets, exfiltrating files, or burning API credits in runaway loops:
+
+```bash
+# 1. Install Hard Deny Wall (.gitignore, .claudeignore, .cursorignore + PreToolUse hooks)
+npx -y @ritualdev-lab/agentshield protect
+
+# 2. Store real API keys encrypted locally & launch AI with shld_proxy_... fake tokens
+npx -y @ritualdev-lab/agentshield vault set STRIPE_SECRET_KEY "$STRIPE_SECRET_KEY" --domains api.stripe.com
+npx -y @ritualdev-lab/agentshield proxy-run -- your-agent-command
+
+# 3. View real Blocked & Saved ROI (plus optional cloud sync to ritualdev.in/cloud)
+npx -y @ritualdev-lab/agentshield stats [--sync]
+```
+
 ### Hard Benchmarks: Before vs After
 
 | Adversarial / Runtime Scenario | Unprotected Coding Agent | With `AgentShield` | Security Impact |

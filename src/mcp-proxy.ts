@@ -1,6 +1,12 @@
+import {
+  DEFAULT_OUTBOUND_ALLOWLIST,
+  type NetworkEgressPolicy,
+  evaluateNetworkEgress,
+} from "./egress-filter.js";
 import { AgentShieldEngine } from "./engine.js";
 import type { McpInspectionVerdict, McpJsonRpcRequest, McpJsonRpcResponse } from "./mcp-types.js";
 import { findProtectedFileInParams } from "./protected-paths.js";
+import { AgentCommandSandbox } from "./sandbox.js";
 
 /**
  * Inline Model Context Protocol (MCP) Proxy Interceptor:
@@ -10,10 +16,22 @@ import { findProtectedFileInParams } from "./protected-paths.js";
 export class McpProxyInterceptor {
   private engine: AgentShieldEngine;
   private blockedTools: Set<string>;
+  private egressPolicy: NetworkEgressPolicy;
+  private sandbox: AgentCommandSandbox;
 
-  constructor(engine?: AgentShieldEngine, blockedTools: string[] = []) {
+  constructor(
+    engine?: AgentShieldEngine,
+    blockedTools: string[] = [],
+    egressPolicy?: NetworkEgressPolicy,
+  ) {
     this.engine = engine || new AgentShieldEngine();
     this.blockedTools = new Set(blockedTools);
+    this.egressPolicy = egressPolicy ?? {
+      denyMetadata: true,
+      denyLoopback: true,
+      allowedDomains: [...DEFAULT_OUTBOUND_ALLOWLIST],
+    };
+    this.sandbox = new AgentCommandSandbox();
   }
 
   /**
@@ -104,6 +122,43 @@ export class McpProxyInterceptor {
             redactedCount: 0,
             ruleTriggered: "MCP-PROTECTED-RESOURCE",
           };
+        }
+
+        const args = (request.params.arguments || {}) as Record<string, unknown>;
+        for (const cmdKey of ["command", "cmd", "script", "exec"]) {
+          const cmdVal = args[cmdKey];
+          if (typeof cmdVal === "string") {
+            const cmdCheck = this.sandbox.inspectCommand(cmdVal, {
+              egressPolicy: this.egressPolicy,
+            });
+            if (cmdCheck.isBlocked) {
+              return {
+                isBlocked: true,
+                reason: cmdCheck.reason || "Blocked dangerous or exfiltrating MCP command.",
+                redactedCount: 0,
+                ruleTriggered: "MCP-OUTBOUND-FIREWALL",
+              };
+            }
+          }
+        }
+        for (const urlKey of ["url", "endpoint", "uri", "host"]) {
+          const rawUrl =
+            typeof args[urlKey] === "string"
+              ? (args[urlKey] as string)
+              : typeof request.params[urlKey as keyof typeof request.params] === "string"
+                ? (request.params[urlKey as keyof typeof request.params] as string)
+                : undefined;
+          if (rawUrl && /^https?:\/\//i.test(rawUrl)) {
+            const egress = evaluateNetworkEgress(rawUrl, this.egressPolicy);
+            if (egress.isBlocked) {
+              return {
+                isBlocked: true,
+                reason: egress.reason || "Outbound host is blocked by AgentShield firewall.",
+                redactedCount: 0,
+                ruleTriggered: "MCP-OUTBOUND-FIREWALL",
+              };
+            }
+          }
         }
 
         // Scrub any secrets inside parameters before server delivery

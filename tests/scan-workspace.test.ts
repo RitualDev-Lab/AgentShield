@@ -82,7 +82,7 @@ describe("Workspace Directory Scan, Deduplication & Remediation UX", () => {
       ]);
       assert.ok(advice.some((s) => s.includes("Stripe Dashboard")));
       assert.ok(advice.some((s) => s.includes(".gitignore")));
-      assert.ok(advice.some((s) => s.includes("init-claude")));
+      assert.ok(advice.some((s) => s.includes("agentshield protect")));
       assert.ok(advice.some((s) => s.includes("redact my.env")));
 
       const cliPath = join(process.cwd(), "dist", "cli.js");
@@ -92,10 +92,13 @@ describe("Workspace Directory Scan, Deduplication & Remediation UX", () => {
       });
       assert.strictEqual(run.status, 1);
       assert.ok(run.stdout.includes("Found 1 exposed secret(s) in '.'"));
-      assert.ok(run.stdout.includes("my.env:1:19  STRIPE_SECRET_KEY=[AGENT_SHIELD:STRIPE_SECRET_KEY:"));
+      assert.ok(
+        run.stdout.includes("my.env:1:19  STRIPE_SECRET_KEY=[AGENT_SHIELD:STRIPE_SECRET_KEY:"),
+      );
       assert.ok(run.stdout.includes("Skipped 1 lockfile(s)"));
       assert.ok(run.stdout.includes("Next steps to protect your workspace:"));
       assert.ok(run.stdout.includes("Rotate the exposed Stripe key"));
+      assert.ok(run.stdout.trimEnd().endsWith("Run npx @ritualdev-lab/agentshield protect"));
       assert.ok(!run.stdout.includes("51AbCdEf"));
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -126,27 +129,27 @@ describe("Workspace Directory Scan, Deduplication & Remediation UX", () => {
       writeFileSync(join(dir, "index.js"), 'console.log("exec_ok");\n', "utf8");
       const cliPath = join(process.cwd(), "dist", "cli.js");
 
-      const execRun = spawnSync(
-        process.execPath,
-        [cliPath, "exec", "--", "node", "index.js"],
-        { cwd: dir, encoding: "utf8", env: { ...process.env, AGENTSHIELD_AIR_GAPPED: "1" } },
-      );
+      const execRun = spawnSync(process.execPath, [cliPath, "exec", "--", "node", "index.js"], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, AGENTSHIELD_AIR_GAPPED: "1" },
+      });
       assert.strictEqual(execRun.status, 0);
       assert.ok(execRun.stdout.includes("exec_ok"));
 
-      const claudeDry = spawnSync(
-        process.execPath,
-        [cliPath, "init-claude", "--dry-run"],
-        { cwd: dir, encoding: "utf8", env: { ...process.env, AGENTSHIELD_AIR_GAPPED: "1" } },
-      );
+      const claudeDry = spawnSync(process.execPath, [cliPath, "init-claude", "--dry-run"], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, AGENTSHIELD_AIR_GAPPED: "1" },
+      });
       assert.strictEqual(claudeDry.status, 0);
       assert.strictEqual(existsSync(join(dir, ".claude")), false);
 
-      const cursorDry = spawnSync(
-        process.execPath,
-        [cliPath, "init-cursor", "--dry-run"],
-        { cwd: dir, encoding: "utf8", env: { ...process.env, AGENTSHIELD_AIR_GAPPED: "1" } },
-      );
+      const cursorDry = spawnSync(process.execPath, [cliPath, "init-cursor", "--dry-run"], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, AGENTSHIELD_AIR_GAPPED: "1" },
+      });
       assert.strictEqual(cursorDry.status, 0);
       assert.strictEqual(existsSync(join(dir, ".cursor")), false);
 

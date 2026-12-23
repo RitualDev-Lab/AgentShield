@@ -40,6 +40,13 @@ function printHelp() {
   printBanner();
   console.log(`
 Usage:
+  npx @ritualdev-lab/agentshield protect [--dry-run] [--json] Hard-block AI from reading .env/keys (Claude, Cursor, Windsurf, git)
+  npx @ritualdev-lab/agentshield deny <glob...>            Add file globs or secret names to .agentshield/deny.json + ignores
+  npx @ritualdev-lab/agentshield allow <glob...>           Allow specific paths/globs (e.g. .env.example) in .agentshield/deny.json
+  npx @ritualdev-lab/agentshield vault <set|import|list|remove|allow-domain|deny-domain> Store keys encrypted & issue shld_proxy_ tokens
+  npx @ritualdev-lab/agentshield proxy-run [--allow-domain d] -- <cmd...> Run command behind Fake-Token Proxy & Outbound Firewall
+  npx @ritualdev-lab/agentshield stats [--json] [--sync] [--reset] Show local Blocked & Saved ROI report (optional cloud sync)
+  npx @ritualdev-lab/agentshield circuit-breaker <status|reset> Manage Loop & Spend Circuit Breaker session cap
   npx @ritualdev-lab/agentshield up [--config ritual.policy.yaml] [--dry-run] Boot unified 3-layer stack (AgentShield + DBShield + SkillPrism)
   npx @ritualdev-lab/agentshield demo                   Run 10-second live attack & redaction demo
   npx @ritualdev-lab/agentshield doctor [--json]        Diagnose OS sandbox (Landlock/bwrap/Seatbelt/DPAPI) & Ed25519 keys
@@ -54,6 +61,7 @@ Usage:
   npx @ritualdev-lab/agentshield hook uninstall         Uninstall automatic git pre-commit leak shield
   npx @ritualdev-lab/agentshield hook husky             Configure AgentShield for Husky (.husky/pre-commit)
   npx @ritualdev-lab/agentshield hook check             Audit git staged files before commit
+  npx @ritualdev-lab/agentshield hook pre-tool          Hard-block PreToolUse hook guard (stdin JSON, exits 2 on deny)
   npx @ritualdev-lab/agentshield ci                     Audit pull request or git diff in CI/CD pipeline
   npx @ritualdev-lab/agentshield init-claude            Generate Claude Code PreToolUse hook configuration
   npx @ritualdev-lab/agentshield init-cursor            Generate Cursor / Windsurf settings.json protection rules
@@ -1064,6 +1072,16 @@ Direct verification link:
     "benchmark",
     "badge",
     "bounty-verify",
+    "protect",
+    "deny",
+    "allow",
+    "allow-domain",
+    "deny-domain",
+    "vault",
+    "proxy-run",
+    "stats",
+    "circuit-breaker",
+    "hook",
     "init",
     "init-claude",
     "init-cursor",
@@ -1185,6 +1203,7 @@ Direct verification link:
           advice.forEach((step, idx) => {
             console.log(`  ${idx + 1}. ${step}`);
           });
+          console.log("\n👉 Run npx @ritualdev-lab/agentshield protect");
           if (config?.auditOnly) {
             console.warn(
               "⚠️  [AgentShield Break-Glass] Audit-only mode active: findings logged without blocking exit.",
@@ -1268,10 +1287,473 @@ Direct verification link:
         process.exit(1);
       }
       process.exit(0);
+    } else if (subAction === "pre-tool" || subAction === "guard") {
+      const { evaluatePreToolUseHook } = await import("./protect.js");
+      let payload: import("./protect.js").PreToolUsePayload = {};
+
+      if (!process.stdin.isTTY) {
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of process.stdin) {
+            chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+          }
+          const rawStdin = Buffer.concat(chunks).toString("utf8").trim();
+          if (rawStdin) {
+            try {
+              payload = JSON.parse(rawStdin) as import("./protect.js").PreToolUsePayload;
+            } catch {
+              payload = { tool_name: "Bash", tool_input: { command: rawStdin } };
+            }
+          }
+        } catch {
+          // Ignore stdin read errors
+        }
+      }
+
+      const flagValue = (flag: string): string | undefined => {
+        const idx = args.indexOf(flag);
+        return idx !== -1 && args[idx + 1] ? args[idx + 1] : undefined;
+      };
+      const toolFlag = flagValue("--tool");
+      const pathFlag = flagValue("--path");
+      const cmdFlag = flagValue("--command") ?? flagValue("--cmd");
+      const patFlag = flagValue("--pattern");
+      const globFlag = flagValue("--glob");
+
+      if (toolFlag) payload.tool_name = toolFlag;
+      if (pathFlag || cmdFlag || patFlag || globFlag) {
+        payload.tool_input = {
+          ...(payload.tool_input ?? {}),
+          ...(pathFlag ? { file_path: pathFlag } : {}),
+          ...(cmdFlag ? { command: cmdFlag } : {}),
+          ...(patFlag ? { pattern: patFlag } : {}),
+          ...(globFlag ? { glob: globFlag } : {}),
+        };
+      }
+
+      const verdict = evaluatePreToolUseHook(payload, {
+        cwd: process.cwd(),
+        deniedCommands: config?.deniedCommands,
+      });
+
+      if (verdict.blocked) {
+        const message =
+          verdict.reason ||
+          `Blocked by AgentShield: AI is not allowed to read ${verdict.target || "protected resource"}.`;
+        console.error(message);
+        if (config?.auditOnly) {
+          console.warn(
+            "⚠️  [AgentShield Break-Glass] Audit-only mode active: PreToolUse block logged without stopping tool.",
+          );
+          process.exit(0);
+        }
+        process.exit(2);
+      }
+      process.exit(0);
     } else {
-      console.error("❌ Unknown hook action. Supported: 'install', 'uninstall', 'husky', 'check'.");
+      console.error(
+        "❌ Unknown hook action. Supported: 'install', 'uninstall', 'husky', 'check', 'pre-tool'.",
+      );
       process.exit(1);
     }
+  } else if (command === "protect") {
+    const { runProtect } = await import("./protect.js");
+    const dryRun = args.includes("--dry-run");
+    const isJson = args.includes("--json");
+    const skipGitHook = args.includes("--no-git");
+    const res = runProtect({ cwd: process.cwd(), dryRun, skipGitHook });
+
+    if (isJson) {
+      console.log(JSON.stringify(res, null, 2));
+      process.exit(0);
+    }
+
+    printBanner();
+    console.log(
+      dryRun
+        ? "🧪 [AgentShield Protect Dry-Run] Planned Hard Deny Wall changes:\n"
+        : "🛡️  [AgentShield Protect] Hard Deny Wall enabled:\n",
+    );
+    for (const outcome of res.outcomes) {
+      const icon =
+        outcome.status === "updated"
+          ? "✅"
+          : outcome.status === "would-update"
+            ? "🧪"
+            : outcome.status === "skipped"
+              ? "⏭️ "
+              : "✔ ";
+      console.log(`  ${icon} ${outcome.detail}`);
+    }
+    console.log(
+      "\n🔒 AI agents (Claude Code, Cursor, Windsurf) and git commits are now blocked from reading/committing secrets.",
+    );
+    console.log(
+      "   Customize anytime with: npx @ritualdev-lab/agentshield deny <glob...> | allow <glob...>\n",
+    );
+    process.exit(0);
+  } else if (command === "deny" || command === "allow") {
+    const globs = args.slice(1).filter((a) => !a.startsWith("--"));
+    if (globs.length === 0) {
+      console.error(
+        `❌ Error: Specify one or more globs or patterns. Usage: npx @ritualdev-lab/agentshield ${command} <glob...>`,
+      );
+      process.exit(1);
+    }
+    const { modifyDenyPolicy } = await import("./protect.js");
+    const dryRun = args.includes("--dry-run");
+    const isJson = args.includes("--json");
+    const res = modifyDenyPolicy(command, globs, { cwd: process.cwd(), dryRun });
+
+    if (isJson) {
+      console.log(JSON.stringify(res, null, 2));
+      process.exit(0);
+    }
+
+    printBanner();
+    for (const outcome of res.outcomes) {
+      console.log(`  ✅ ${outcome.detail}`);
+    }
+    console.log(
+      `\n📋 Active rules in .agentshield/deny.json: ${res.policy.deny.length} deny, ${res.policy.allow.length} allow, ${res.policy.denyPatterns.length} pattern(s).\n`,
+    );
+    process.exit(0);
+  } else if (command === "allow-domain" || command === "deny-domain") {
+    const domains = args.slice(1).filter((a) => !a.startsWith("--"));
+    if (domains.length === 0) {
+      console.error(
+        `❌ Error: Specify one or more domains. Usage: npx @ritualdev-lab/agentshield ${command} <domain...>`,
+      );
+      process.exit(1);
+    }
+    const { modifyOutboundDomainPolicy } = await import("./protect.js");
+    const dryRun = args.includes("--dry-run");
+    const isJson = args.includes("--json");
+    const res = modifyOutboundDomainPolicy(command, domains, { cwd: process.cwd(), dryRun });
+
+    if (isJson) {
+      console.log(JSON.stringify(res, null, 2));
+      process.exit(0);
+    }
+
+    printBanner();
+    for (const outcome of res.outcomes) {
+      console.log(`  ✅ ${outcome.detail}`);
+    }
+    console.log(
+      `\n🌐 Outbound firewall (${command}): ${res.policy.allowedDomains?.length ?? 0} allowed, ${res.policy.blockedDomains?.length ?? 0} blocked domain(s).\n`,
+    );
+    process.exit(0);
+  } else if (command === "vault") {
+    const { LocalSecretVault, inferAllowedDomainsForKey } = await import("./fake-token-proxy.js");
+    const { modifyOutboundDomainPolicy } = await import("./protect.js");
+    const subAction = args[1] || "list";
+    const isJson = args.includes("--json");
+    const vaultFlagIdx = args.indexOf("--vault");
+    const vaultPath =
+      vaultFlagIdx !== -1 && args[vaultFlagIdx + 1] ? args[vaultFlagIdx + 1] : undefined;
+    const domainsIdx = args.indexOf("--domains");
+    const domainsRaw = domainsIdx !== -1 && args[domainsIdx + 1] ? args[domainsIdx + 1] : undefined;
+    const domainList = domainsRaw
+      ? domainsRaw
+          .split(",")
+          .map((d) => d.trim())
+          .filter(Boolean)
+      : undefined;
+
+    if (subAction === "allow-domain" || subAction === "deny-domain") {
+      const domainArgs = args.slice(2).filter((a) => !a.startsWith("--"));
+      if (domainArgs.length === 0) {
+        console.error(
+          `❌ Error: Usage: npx @ritualdev-lab/agentshield vault ${subAction} <domain...>`,
+        );
+        process.exit(1);
+      }
+      const res = modifyOutboundDomainPolicy(subAction, domainArgs, { cwd: process.cwd() });
+      if (isJson) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        printBanner();
+        for (const outcome of res.outcomes) {
+          console.log(`  ✅ ${outcome.detail}`);
+        }
+      }
+      process.exit(0);
+    }
+
+    const vault = new LocalSecretVault({ vaultPath });
+
+    if (subAction === "set") {
+      const positional: string[] = [];
+      for (let i = 2; i < args.length; i++) {
+        const a = args[i];
+        if (a === "--vault" || a === "--domains" || a === "--value") {
+          i++;
+          continue;
+        }
+        if (a.startsWith("--")) continue;
+        positional.push(a);
+      }
+      const keyName = positional[0];
+      if (!keyName) {
+        console.error(
+          "❌ Error: Usage: npx @ritualdev-lab/agentshield vault set <ENV_NAME> [value] [--domains api.stripe.com]",
+        );
+        process.exit(1);
+      }
+      const valIdx = args.indexOf("--value");
+      let secretVal = (valIdx !== -1 && args[valIdx + 1] ? args[valIdx + 1] : positional[1]) || "";
+      if (!secretVal && !process.stdin.isTTY) {
+        const chunks: Buffer[] = [];
+        for await (const ch of process.stdin) {
+          chunks.push(typeof ch === "string" ? Buffer.from(ch) : ch);
+        }
+        secretVal = Buffer.concat(chunks).toString("utf8").trim();
+      }
+      if (!secretVal) {
+        console.error(
+          `❌ Error: No secret value provided for '${keyName}'. Pass it inline or pipe via stdin.`,
+        );
+        process.exit(1);
+      }
+      const meta = vault.setSecret(keyName, secretVal, domainList);
+      const effectiveDomains =
+        meta.allowedDomains.length > 0 ? meta.allowedDomains : inferAllowedDomainsForKey(keyName);
+      if (isJson) {
+        console.log(JSON.stringify(meta, null, 2));
+      } else {
+        printBanner();
+        console.log(`🔐 Stored encrypted secret in local vault (${vault.vaultPath}):`);
+        console.log(`   Key:         ${meta.name}`);
+        console.log(`   Placeholder: ${meta.placeholder}  (safe for AI context)`);
+        console.log(
+          `   Domains:     ${effectiveDomains.length > 0 ? effectiveDomains.join(", ") : "(default outbound allowlist)"}`,
+        );
+        console.log(
+          "\n👉 Launch commands safely with: npx @ritualdev-lab/agentshield proxy-run -- <command>\n",
+        );
+      }
+      process.exit(0);
+    }
+
+    if (subAction === "import") {
+      const envFile =
+        args.slice(2).find((a) => !a.startsWith("--") && a !== vaultPath && a !== domainsRaw) ||
+        ".env";
+      if (!existsSync(envFile)) {
+        console.error(`❌ Error: File not found: ${envFile}`);
+        process.exit(1);
+      }
+      const imported = vault.importEnvFile(envFile, domainList);
+      if (isJson) {
+        console.log(JSON.stringify({ vaultPath: vault.vaultPath, imported }, null, 2));
+      } else {
+        printBanner();
+        console.log(`🔐 Imported ${imported.length} secret(s) from '${envFile}' into vault:`);
+        for (const item of imported) {
+          console.log(
+            `   • ${item.name} -> ${item.placeholder} (${item.allowedDomains.join(", ") || "default allowlist"})`,
+          );
+        }
+        console.log("");
+      }
+      process.exit(0);
+    }
+
+    if (subAction === "remove" || subAction === "rm" || subAction === "delete") {
+      const keyName = args[2];
+      if (!keyName) {
+        console.error("❌ Error: Usage: npx @ritualdev-lab/agentshield vault remove <ENV_NAME>");
+        process.exit(1);
+      }
+      const removed = vault.removeSecret(keyName);
+      if (isJson) {
+        console.log(JSON.stringify({ removed, name: keyName }, null, 2));
+      } else {
+        console.log(
+          removed
+            ? `🗑️  Removed '${keyName}' from encrypted vault.`
+            : `ℹ️  Secret '${keyName}' not found in vault.`,
+        );
+      }
+      process.exit(removed ? 0 : 1);
+    }
+
+    // Default: vault list
+    const entries = vault.listSecrets();
+    if (isJson) {
+      console.log(JSON.stringify({ vaultPath: vault.vaultPath, entries }, null, 2));
+      process.exit(0);
+    }
+    printBanner();
+    console.log(`🔐 Encrypted Vault (${vault.vaultPath}) — ${entries.length} secret(s):\n`);
+    if (entries.length === 0) {
+      console.log(
+        "   (empty) Run: npx @ritualdev-lab/agentshield vault set STRIPE_SECRET_KEY <key>",
+      );
+    } else {
+      for (const e of entries) {
+        console.log(
+          `   • ${e.name} -> ${e.placeholder}  [domains: ${e.allowedDomains.join(", ") || "default allowlist"}]`,
+        );
+      }
+    }
+    console.log("");
+    process.exit(0);
+  } else if (command === "proxy-run") {
+    const { runWithFakeTokenProxy } = await import("./fake-token-proxy.js");
+    const rawArgs = args.slice(1);
+    const sepIdx = rawArgs.indexOf("--");
+    const flagPart = sepIdx === -1 ? rawArgs : rawArgs.slice(0, sepIdx);
+    const cmdPart: string[] = sepIdx === -1 ? [] : rawArgs.slice(sepIdx + 1);
+
+    const allowedDomains: string[] = [];
+    const blockedDomains: string[] = [];
+    let vaultPath: string | undefined;
+    let dryRun = false;
+    let isJson = false;
+    let allowLoopbackTargets = false;
+
+    for (let i = 0; i < flagPart.length; i++) {
+      const arg = flagPart[i];
+      if ((arg === "--allow-domain" || arg === "--domains") && flagPart[i + 1]) {
+        allowedDomains.push(
+          ...flagPart[++i]
+            .split(",")
+            .map((d) => d.trim())
+            .filter(Boolean),
+        );
+      } else if ((arg === "--deny-domain" || arg === "--block-domain") && flagPart[i + 1]) {
+        blockedDomains.push(
+          ...flagPart[++i]
+            .split(",")
+            .map((d) => d.trim())
+            .filter(Boolean),
+        );
+      } else if (arg === "--vault" && flagPart[i + 1]) {
+        vaultPath = flagPart[++i];
+      } else if (arg === "--dry-run") {
+        dryRun = true;
+      } else if (arg === "--json") {
+        isJson = true;
+      } else if (arg === "--allow-loopback") {
+        allowLoopbackTargets = true;
+      } else if (sepIdx === -1 && !arg.startsWith("--")) {
+        cmdPart.push(...flagPart.slice(i));
+        break;
+      }
+    }
+
+    if (cmdPart.length === 0) {
+      console.error(
+        "❌ Error: Missing command. Usage: npx @ritualdev-lab/agentshield proxy-run [--allow-domain api.stripe.com] -- <command>",
+      );
+      process.exit(1);
+    }
+
+    const res = await runWithFakeTokenProxy({
+      command: cmdPart,
+      cwd: process.cwd(),
+      vaultPath,
+      allowedDomains: allowedDomains.length > 0 ? allowedDomains : undefined,
+      blockedDomains: blockedDomains.length > 0 ? blockedDomains : undefined,
+      allowLoopbackTargets,
+      dryRun,
+      silent: isJson,
+    });
+
+    if (res.blocked) {
+      const { recordAgentShieldSaving } = await import("./circuit-breaker.js");
+      recordAgentShieldSaving({
+        category: "outbound_exfil_blocked",
+        summary: res.blockReason || "Blocked outbound command in proxy-run",
+      });
+      if (isJson) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.error(`🛑 ${res.blockReason}`);
+      }
+      process.exit(res.exitCode || 2);
+    }
+
+    if (isJson) {
+      console.log(JSON.stringify(res, null, 2));
+    }
+    process.exit(res.exitCode);
+  } else if (command === "stats") {
+    const {
+      formatAgentShieldStatsReport,
+      loadAgentShieldStats,
+      resetAgentShieldStats,
+      syncAgentShieldStatsToCloud,
+    } = await import("./circuit-breaker.js");
+    const isJson = args.includes("--json");
+    const shouldReset = args.includes("--reset");
+    const shouldSync = args.includes("--sync");
+    const statsIdx = args.indexOf("--stats-path");
+    const statsPath = statsIdx !== -1 && args[statsIdx + 1] ? args[statsIdx + 1] : undefined;
+
+    const stats = shouldReset ? resetAgentShieldStats(statsPath) : loadAgentShieldStats(statsPath);
+    let syncResult: { ok: boolean; error?: string } | undefined;
+    if (shouldSync) {
+      const activeCreds = loadCredentials();
+      if (!activeCreds?.orgId || !activeCreds?.token) {
+        syncResult = {
+          ok: false,
+          error: "Not logged in. Run `agentshield login --org <id> --token <key>`.",
+        };
+      } else {
+        syncResult = await syncAgentShieldStatsToCloud(stats, activeCreds);
+      }
+    }
+
+    if (isJson) {
+      console.log(JSON.stringify({ stats, ...(syncResult ? { sync: syncResult } : {}) }, null, 2));
+      process.exit(shouldSync && syncResult && !syncResult.ok ? 1 : 0);
+    }
+
+    printBanner();
+    console.log(formatAgentShieldStatsReport(stats));
+    if (shouldReset) {
+      console.log("\n🧹 Local stats ledger reset to 0.");
+    }
+    if (syncResult) {
+      console.log(
+        syncResult.ok
+          ? "\n☁️  Synced Blocked & Saved ROI stats to https://shield.ritualdev.in"
+          : `\n⚠️  Cloud sync skipped/failed: ${syncResult.error}`,
+      );
+    }
+    console.log("");
+    process.exit(0);
+  } else if (command === "circuit-breaker") {
+    const { LoopSpendCircuitBreaker } = await import("./circuit-breaker.js");
+    const subAction = args[1] || "status";
+    const isJson = args.includes("--json");
+    const stateIdx = args.indexOf("--state-path");
+    const statePath =
+      stateIdx !== -1 && args[stateIdx + 1]
+        ? args[stateIdx + 1]
+        : join(process.cwd(), ".agentshield", "circuit-session.json");
+    const cb = new LoopSpendCircuitBreaker({ statePath });
+    if (subAction === "reset") {
+      cb.reset();
+    }
+    const snap = cb.getSnapshot();
+    if (isJson) {
+      console.log(JSON.stringify({ statePath, action: subAction, snapshot: snap }, null, 2));
+      process.exit(0);
+    }
+    printBanner();
+    console.log(`⚡ AgentShield Loop & Spend Circuit Breaker (${statePath}):`);
+    console.log(`   Status:          ${snap.tripped ? `TRIPPED (${snap.tripCategory})` : "ARMED"}`);
+    console.log(`   Session Calls:   ${snap.totalCalls}`);
+    console.log(`   Estimated Spend: $${snap.estimatedSpendUsd.toFixed(2)}`);
+    if (snap.tripReason) {
+      console.log(`   Trip Reason:     ${snap.tripReason}`);
+    }
+    console.log("");
+    process.exit(0);
   } else if (command === "exec" || command === "run") {
     // Intercept agent command execution using streaming stdio interceptor
     const rawArgs = args.slice(1);
@@ -1313,8 +1795,28 @@ Direct verification link:
         const stdinStr = Buffer.concat(stdinChunks).toString("utf8").trim();
         if (stdinStr) {
           try {
-            const hookPayload = JSON.parse(stdinStr);
-            rawCmd = hookPayload.tool_input?.command || hookPayload.command || stdinStr;
+            const hookPayload = JSON.parse(stdinStr) as import("./protect.js").PreToolUsePayload;
+            const { evaluatePreToolUseHook } = await import("./protect.js");
+            const hookVerdict = evaluatePreToolUseHook(hookPayload, {
+              cwd: process.cwd(),
+              deniedCommands: config?.deniedCommands,
+            });
+            if (hookVerdict.blocked) {
+              console.error(hookVerdict.reason || "Blocked by AgentShield: Protected resource.");
+              if (config?.auditOnly) {
+                process.exit(0);
+              }
+              process.exit(2);
+            }
+            const extractedCmd =
+              (hookPayload.tool_input?.command as string | undefined) ||
+              hookPayload.command ||
+              (hookPayload.tool_info?.command_line as string | undefined);
+            if (!extractedCmd) {
+              // Non-Bash hook payload (e.g. Read / Grep / Glob) passed deny checks cleanly
+              process.exit(0);
+            }
+            rawCmd = extractedCmd;
           } catch {
             rawCmd = stdinStr;
           }
@@ -1358,7 +1860,21 @@ Direct verification link:
       console.warn(`\n⚠️  [AgentShield Isolation Warning] ${result.isolationNotice}\n`);
     }
 
+    if (result.totalSecretsScrubbed > 0) {
+      const { recordAgentShieldSaving } = await import("./circuit-breaker.js");
+      recordAgentShieldSaving({
+        category: "secret_redacted",
+        count: result.totalSecretsScrubbed,
+        summary: `Redacted ${result.totalSecretsScrubbed} secret(s) during '${rawCmd}'`,
+      });
+    }
+
     if (result.isBlocked) {
+      const { recordAgentShieldSaving } = await import("./circuit-breaker.js");
+      recordAgentShieldSaving({
+        category: "secret_read_blocked",
+        summary: result.blockReason || `Blocked command '${rawCmd}'`,
+      });
       if (result.isolationMechanism === "isolated_refusal") {
         console.error(`\n🛑 [AgentShield Isolation Refusal] ${result.blockReason}\n`);
       }

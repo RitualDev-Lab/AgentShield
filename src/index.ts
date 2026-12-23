@@ -98,3 +98,6 @@ export * from "./independent-audit.js";
 
 export * from "./performance-reliability.js";
 export * from "./fleet-enroll.js";
+export * from "./protect.js";
+export * from "./fake-token-proxy.js";
+export * from "./circuit-breaker.js";

