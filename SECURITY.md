@@ -52,7 +52,13 @@ RitualDev Studio will **never** pursue legal action against security researchers
 - Provide us reasonable time to release a patch before public disclosure.
 - Avoid accessing, destroying, or exfiltrating user data or production environments.
 
-Researchers reporting verified vulnerabilities under Safe Harbor are credited on our **[Security Hall of Fame](https://ritualdev.in/trust)** (note: this project does not pay monetary bounties).
+Researchers reporting verified vulnerabilities under Safe Harbor are credited on our **[Security Hall of Fame](https://ritualdev.in/trust#hall-of-fame)** (note: this project does not pay monetary bounties).
+
+### Hall of Fame Acknowledgments
+
+| Researcher | Handle | Disclosure | Date Found | Target Commit | Links |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Muhamad Maulana Zuhad Aditya** | `secretsupper` | Reported three bypasses of AgentShield's own protections ([PR #104](https://github.com/RitualDev-Lab/AgentShield/pull/104)) | `2026-12-05` | `afa0995` | [GitHub](https://github.com/maulanadityaa) · [Site](https://maulanadityaa.web.id) |
 
 ---
 
