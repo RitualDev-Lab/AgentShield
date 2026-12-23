@@ -6,5 +6,8 @@
   "dependencies": {
     "@ritualdev-lab/agentshield": "0.2.3",
     "@ritualdev-lab/dbshield": "0.2.2"
+  },
+  "overrides": {
+    "hono": ">=4.13.26"
   }
 }

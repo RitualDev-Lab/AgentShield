@@ -12,7 +12,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { platform } from "node:os";
 import readline from "node:readline";
-import { evaluateNetworkEgress } from "./egress-filter.js";
+import { type CircuitBreakerConfig, LoopSpendCircuitBreaker } from "./circuit-breaker.js";
+import {
+  DEFAULT_OUTBOUND_ALLOWLIST,
+  type NetworkEgressPolicy,
+  evaluateNetworkEgress,
+} from "./egress-filter.js";
 import { AgentShieldEngine } from "./engine.js";
 import { McpProxyInterceptor } from "./mcp-proxy.js";
 import type { McpInspectionVerdict, McpJsonRpcRequest } from "./mcp-types.js";
@@ -25,6 +30,8 @@ export interface McpWrapperOptions {
   sandbox?: AgentCommandSandbox;
   blockedTools?: string[];
   allowedWorkspace?: string;
+  egressPolicy?: NetworkEgressPolicy;
+  circuitBreaker?: LoopSpendCircuitBreaker | CircuitBreakerConfig;
   onBlock?: (tool: string, reason: string) => void;
   silent?: boolean;
 }
@@ -33,13 +40,41 @@ export class TransparentMcpWrapper {
   private engine: AgentShieldEngine;
   private sandbox: AgentCommandSandbox;
   private proxy: McpProxyInterceptor;
+  private egressPolicy: NetworkEgressPolicy;
+  private circuitBreaker?: LoopSpendCircuitBreaker;
   private options: McpWrapperOptions;
 
   constructor(options: McpWrapperOptions = {}) {
     this.options = options;
     this.engine = options.engine || new AgentShieldEngine();
     this.sandbox = options.sandbox || new AgentCommandSandbox();
-    this.proxy = new McpProxyInterceptor(this.engine, options.blockedTools || []);
+    this.egressPolicy = options.egressPolicy ?? {
+      denyMetadata: true,
+      denyLoopback: true,
+      allowedDomains: [...DEFAULT_OUTBOUND_ALLOWLIST],
+    };
+    this.circuitBreaker = options.circuitBreaker
+      ? options.circuitBreaker instanceof LoopSpendCircuitBreaker
+        ? options.circuitBreaker
+        : new LoopSpendCircuitBreaker(options.circuitBreaker)
+      : undefined;
+    this.proxy = new McpProxyInterceptor(
+      this.engine,
+      options.blockedTools || [],
+      this.egressPolicy,
+    );
+  }
+
+  public recordToolResult(
+    request: McpJsonRpcRequest,
+    failed: boolean,
+    errorMessage?: string,
+    costUsd?: number,
+  ) {
+    if (!this.circuitBreaker || request.method !== "tools/call") return null;
+    const toolName = request.params?.name || "mcp_tool";
+    const input = JSON.stringify(request.params?.arguments ?? {});
+    return this.circuitBreaker.recordCall({ toolName, input, failed, errorMessage, costUsd });
   }
 
   /**
@@ -58,6 +93,17 @@ export class TransparentMcpWrapper {
     }
 
     const toolName = request.params.name || "";
+
+    if (this.circuitBreaker && request.method === "tools/call") {
+      const snap = this.circuitBreaker.getSnapshot();
+      if (snap.tripped) {
+        return {
+          isBlocked: true,
+          reason:
+            snap.tripReason || "[AgentShield Circuit Breaker] Session halted to save API credits.",
+        };
+      }
+    }
 
     // 1. File Modification & Sensitive Path / Resource URI Inspection across all MCP methods
     const protectedTarget = findProtectedFileInParams(request.params);
@@ -111,6 +157,19 @@ export class TransparentMcpWrapper {
           });
           return { isBlocked: true, reason };
         }
+        const egressCmd = this.sandbox.inspectCommand(cmdVal, {
+          egressPolicy: this.egressPolicy,
+        });
+        if (egressCmd.isBlocked) {
+          const reason = `[AgentShield MCP Sandbox] Blocked execution in tool '${toolName}': ${egressCmd.reason}`;
+          recordBlockedCallEvent({
+            category: egressCmd.category || "credential_exfiltration",
+            command: `${toolName} ${cmdVal.slice(0, 30)}`,
+            action: "BLOCKED",
+            mechanism: "mcp_wrapper_firewall",
+          });
+          return { isBlocked: true, reason };
+        }
       }
     }
 
@@ -119,7 +178,7 @@ export class TransparentMcpWrapper {
     for (const key of urlKeys) {
       const urlVal = args[key];
       if (typeof urlVal === "string" && /^https?:\/\//i.test(urlVal)) {
-        const egress = evaluateNetworkEgress(urlVal);
+        const egress = evaluateNetworkEgress(urlVal, this.egressPolicy);
         if (egress.isBlocked) {
           const reason = `[AgentShield MCP Sandbox] Blocked network request in tool '${toolName}': ${egress.reason}`;
           recordBlockedCallEvent({
