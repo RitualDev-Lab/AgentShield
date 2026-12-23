@@ -1,13 +1,14 @@
 [package]
 name = "agentshield-defense"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
-description = "Secret Redaction, Surrogate Token Rehydration & Shell Command Sandbox Client for AI Agents in Rust"
+description = "Official AgentShield Rust SDK for zero-leak AI agent secret scanning, surrogate token redaction & rehydration, and shell command sandboxing."
 readme = "README.md"
 license = "MIT"
 authors = ["RitualDev Lab <security@ritualdev.in>"]
 repository = "https://github.com/RitualDev-Lab/AgentShield"
-homepage = "https://agentshield.ritualdev.in/"
+homepage = "https://ritualdev.in/agentshield/"
+documentation = "https://docs.rs/agentshield-defense"
 keywords = ["security", "ai-agents", "secret-scanning", "redaction", "sandbox"]
 categories = ["development-tools", "command-line-utilities"]
 
