@@ -47,6 +47,7 @@ export interface ControlPlaneServerOptions {
   initialPolicy?: RemotePolicyPayload;
   ssoSigningSecret?: string;
   allowedOrgIds?: string[];
+  allowedOrigins?: string[];
   telemetryEncryptionKey?: string;
   expectedSsoIssuer?: string;
   expectedSsoAudience?: string;
@@ -124,6 +125,7 @@ export class ControlPlaneServer {
   private roleKeys: ScopedApiKeyConfig[];
   private port: number;
   private host: string;
+  private allowedOrigins: string[];
   private telemetryEncryptionKey: string;
   public webhookStreamer: EnterpriseWebhookStreamer;
   public ssoValidator: EnterpriseSsoValidator;
@@ -151,6 +153,7 @@ export class ControlPlaneServer {
     }
     this.port = options.port !== undefined ? options.port : 3000;
     this.host = options.host || "127.0.0.1";
+    this.allowedOrigins = options.allowedOrigins || [];
 
     const resolvedApiKey =
       options.apiKey ||
@@ -453,13 +456,44 @@ export class ControlPlaneServer {
       void span.end(res.statusCode >= 500 ? 2 : 1);
     });
 
-    // Set CORS headers for browser dashboard access
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-    res.setHeader(
-      "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-API-Key, X-AgentShield-Org, X-Request-Id, traceparent",
-    );
+    // Fail-closed browser CORS policy (restrict wildcard * by default)
+    const origin = req.headers.origin;
+    const secFetchSite =
+      typeof req.headers["sec-fetch-site"] === "string"
+        ? req.headers["sec-fetch-site"].toLowerCase()
+        : undefined;
+    const allowedOrigins = this.allowedOrigins;
+
+    const isOriginAllowed = (orig: string): boolean => {
+      const clean = orig.trim();
+      if (!clean || clean === "null") return false;
+      if (allowedOrigins.includes("*")) return /^https?:\/\/[^/\s]+$/i.test(clean);
+      if (allowedOrigins.includes(clean)) return true;
+      return false;
+    };
+
+    if (secFetchSite === "cross-site" && (!origin || !isOriginAllowed(origin))) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Forbidden: cross-site browser requests are blocked" }));
+      return;
+    }
+
+    if (origin !== undefined) {
+      if (!isOriginAllowed(origin)) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: `Forbidden: Origin '${origin}' is not authorized` }));
+        return;
+      }
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, X-API-Key, X-AgentShield-Org, X-Request-Id, traceparent",
+      );
+    } else {
+      res.setHeader("Vary", "Origin");
+    }
 
     if (method === "OPTIONS") {
       res.writeHead(204);
@@ -715,7 +749,6 @@ export class ControlPlaneServer {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
-        "Access-Control-Allow-Origin": "*",
       });
 
       this.sseClients.set(res, { orgId: auth.orgId });
