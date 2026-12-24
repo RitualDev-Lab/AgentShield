@@ -220,8 +220,140 @@ function normalizeXmlForC14n(xml: string): string {
   return xml.replace(/\r\n?/g, "\n").replace(/>\s+</g, "><").trim();
 }
 
-function stripEnvelopedSignature(xml: string): string {
-  return xml.replace(/<(?:[\w-]+:)?Signature\b[^>]*>[\s\S]*?<\/(?:[\w-]+:)?Signature>/i, "");
+interface ParsedXmlElement {
+  full: string;
+  attrs: string;
+  inner: string;
+  start: number;
+  end: number;
+}
+
+function findXmlElements(xml: string, localTagName: string): ParsedXmlElement[] {
+  const results: ParsedXmlElement[] = [];
+  const targetLower = localTagName.toLowerCase();
+  const len = xml.length;
+  let i = 0;
+
+  while (i < len) {
+    const openIdx = xml.indexOf("<", i);
+    if (openIdx === -1) break;
+    if (xml.startsWith("<!--", openIdx)) {
+      const endComment = xml.indexOf("-->", openIdx + 4);
+      i = endComment === -1 ? len : endComment + 3;
+      continue;
+    }
+    if (
+      openIdx + 1 < len &&
+      (xml[openIdx + 1] === "/" || xml[openIdx + 1] === "?" || xml[openIdx + 1] === "!")
+    ) {
+      const gt = xml.indexOf(">", openIdx + 2);
+      i = gt === -1 ? len : gt + 1;
+      continue;
+    }
+
+    let nameEnd = openIdx + 1;
+    while (nameEnd < len && /[\w:.-]/.test(xml[nameEnd])) nameEnd++;
+    const fullTag = xml.slice(openIdx + 1, nameEnd);
+    const colonIdx = fullTag.indexOf(":");
+    const localName = (colonIdx === -1 ? fullTag : fullTag.slice(colonIdx + 1)).toLowerCase();
+
+    const gtIdx = xml.indexOf(">", nameEnd);
+    if (gtIdx === -1) break;
+
+    if (localName !== targetLower || (nameEnd < gtIdx && !/[\s/>]/.test(xml[nameEnd]))) {
+      i = gtIdx + 1;
+      continue;
+    }
+
+    const attrs = xml.slice(nameEnd, gtIdx).replace(/\/$/, "");
+    if (xml[gtIdx - 1] === "/") {
+      results.push({
+        full: xml.slice(openIdx, gtIdx + 1),
+        attrs,
+        inner: "",
+        start: openIdx,
+        end: gtIdx + 1,
+      });
+      i = gtIdx + 1;
+      continue;
+    }
+
+    let depth = 1;
+    let cursor = gtIdx + 1;
+    let closedEnd = -1;
+    while (cursor < len && depth > 0) {
+      const nextLt = xml.indexOf("<", cursor);
+      if (nextLt === -1) break;
+      const isClose = xml[nextLt + 1] === "/";
+      const tagStart = isClose ? nextLt + 2 : nextLt + 1;
+      let tEnd = tagStart;
+      while (tEnd < len && /[\w:.-]/.test(xml[tEnd])) tEnd++;
+      const tagToken = xml.slice(tagStart, tEnd);
+      const cIdx = tagToken.indexOf(":");
+      const lName = (cIdx === -1 ? tagToken : tagToken.slice(cIdx + 1)).toLowerCase();
+      const nextGt = xml.indexOf(">", tEnd);
+      if (nextGt === -1) break;
+      if (lName === targetLower && (tEnd === nextGt || /[\s/>]/.test(xml[tEnd]))) {
+        if (isClose) {
+          depth--;
+          if (depth === 0) {
+            closedEnd = nextGt + 1;
+            results.push({
+              full: xml.slice(openIdx, closedEnd),
+              attrs,
+              inner: xml.slice(gtIdx + 1, nextLt),
+              start: openIdx,
+              end: closedEnd,
+            });
+            break;
+          }
+        } else if (xml[nextGt - 1] !== "/") {
+          depth++;
+        }
+      }
+      cursor = nextGt + 1;
+    }
+    i = closedEnd !== -1 ? closedEnd : gtIdx + 1;
+  }
+
+  return results;
+}
+
+function readXmlAttr(attrs: string, attrName: string): string | undefined {
+  const escaped = attrName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|\\s)${escaped}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(attrs);
+  if (!match) return undefined;
+  return match[1] ?? match[2] ?? "";
+}
+
+function hasUnsafeXmlConstructs(xml: string): boolean {
+  if (/<!--|<!DOCTYPE|<!ENTITY|<!ELEMENT|<!ATTLIST|<!\[CDATA\[/i.test(xml)) {
+    return true;
+  }
+  const strippedLeadingDecl = xml.replace(/^\s*<\?xml\b[^?>]*\?>/i, "");
+  return /<\?/.test(strippedLeadingDecl);
+}
+
+function isAllowedXmlTransform(algUri: string): boolean {
+  const lower = algUri.trim().toLowerCase();
+  return (
+    lower === "http://www.w3.org/2000/09/xmldsig#enveloped-signature" ||
+    lower === "http://www.w3.org/2001/10/xml-exc-c14n#" ||
+    lower === "http://www.w3.org/2001/10/xml-exc-c14n#withcomments" ||
+    lower === "http://www.w3.org/tr/2001/rec-xml-c14n-20010315" ||
+    lower === "http://www.w3.org/tr/2001/rec-xml-c14n-20010315#withcomments"
+  );
+}
+
+function stripEnvelopedSignature(xml: string, expectedSig?: ParsedXmlElement): string | null {
+  const sigs = findXmlElements(xml, "Signature");
+  if (sigs.length === 0) return xml;
+  if (sigs.length > 1) return null;
+  const sig = sigs[0];
+  if (expectedSig && sig.full !== expectedSig.full) {
+    return null;
+  }
+  return xml.slice(0, sig.start) + xml.slice(sig.end);
 }
 
 function findUniqueElementById(xml: string, targetId: string): string | null {
@@ -233,13 +365,22 @@ function findUniqueElementById(xml: string, targetId: string): string | null {
   const matches = Array.from(xml.matchAll(openRe));
   if (matches.length !== 1) return null;
 
+  // Reject duplicate ID attributes anywhere else in the XML document
+  const anyIdRe = new RegExp(`\\bID=["']${escapedId}["']`, "gi");
+  if (Array.from(xml.matchAll(anyIdRe)).length !== 1) return null;
+
   const match = matches[0];
   const tagName = match[1];
+  const colonIdx = tagName.indexOf(":");
+  const localTag = colonIdx === -1 ? tagName : tagName.slice(colonIdx + 1);
   const startIdx = match.index ?? 0;
-  const closeTag = `</${tagName}>`;
-  const closeIdx = xml.indexOf(closeTag, startIdx);
-  if (closeIdx === -1) return null;
-  return xml.slice(startIdx, closeIdx + closeTag.length);
+
+  for (const el of findXmlElements(xml, localTag)) {
+    if (el.start === startIdx) {
+      return el.full;
+    }
+  }
+  return null;
 }
 
 /**
@@ -664,23 +805,46 @@ export class EnterpriseSsoValidator {
     } catch {
       return { valid: false, error: "Invalid base64 SAMLResponse" };
     }
-    if (!xml || !/<(?:[\w-]+:)?(?:Response|Assertion)\b/i.test(xml)) {
+    if (!xml || xml.length > 512 * 1024 || !/<(?:[\w-]+:)?(?:Response|Assertion)\b/i.test(xml)) {
       return { valid: false, error: "Malformed SAMLResponse XML" };
     }
-
-    const sigMatch = xml.match(
-      /<(?:[\w-]+:)?Signature\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?Signature>/i,
-    );
-    if (!sigMatch) {
-      return { valid: false, error: "SAMLResponse missing XML Signature" };
+    if (hasUnsafeXmlConstructs(xml)) {
+      return {
+        valid: false,
+        error: "SAMLResponse contains disallowed XML comments, DTD/entities, CDATA, or processing instructions",
+      };
     }
-    const sigBlock = sigMatch[0];
-    const embeddedCertMatch = sigBlock.match(
-      /<(?:[\w-]+:)?X509Certificate\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?X509Certificate>/i,
-    );
-    if (embeddedCertMatch) {
+
+    // Require exactly one Signature and one Assertion across the entire document (anti-XSW)
+    const allSignatures = findXmlElements(xml, "Signature");
+    if (allSignatures.length !== 1) {
+      return {
+        valid: false,
+        error:
+          allSignatures.length === 0
+            ? "SAMLResponse missing XML Signature"
+            : "SAMLResponse contains multiple XML Signatures (rejected)",
+      };
+    }
+    const allAssertions = findXmlElements(xml, "Assertion");
+    if (allAssertions.length !== 1) {
+      return { valid: false, error: "SAMLResponse must contain exactly one Assertion element" };
+    }
+
+    const sigEl = allSignatures[0];
+    const sigBlock = sigEl.full;
+    if (findXmlElements(sigEl.inner, "Assertion").length > 0) {
+      return { valid: false, error: "Unexpected Assertion nested inside XML Signature" };
+    }
+
+    const embeddedCerts = findXmlElements(sigBlock, "X509Certificate");
+    if (embeddedCerts.length > 1) {
+      return { valid: false, error: "Multiple X509Certificate elements in SAMLResponse" };
+    }
+    const embeddedCertEl = embeddedCerts[0];
+    if (embeddedCertEl) {
       try {
-        const embeddedCert = new X509Certificate(normalizePemCertificate(embeddedCertMatch[1]));
+        const embeddedCert = new X509Certificate(normalizePemCertificate(embeddedCertEl.inner));
         if (
           embeddedCert.raw.length !== x509.raw.length ||
           !timingSafeEqual(embeddedCert.raw, x509.raw)
@@ -695,23 +859,41 @@ export class EnterpriseSsoValidator {
       }
     }
 
-    const signedInfoMatch = sigBlock.match(
-      /<(?:[\w-]+:)?SignedInfo\b[^>]*>[\s\S]*?<\/(?:[\w-]+:)?SignedInfo>/i,
-    );
-    const sigValueMatch = sigBlock.match(
-      /<(?:[\w-]+:)?SignatureValue\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?SignatureValue>/i,
-    );
-    const sigMethodMatch = sigBlock.match(
-      /<(?:[\w-]+:)?SignatureMethod\b[^>]*Algorithm=["']([^"']+)["']/i,
-    );
-    const refMatch = sigBlock.match(
-      /<(?:[\w-]+:)?Reference\b[^>]{0,200}URI=["']([^"']*)["'][^>]{0,200}>([\s\S]*?)<\/(?:[\w-]+:)?Reference>/i,
-    );
-    if (!signedInfoMatch || !sigValueMatch || !sigMethodMatch || !refMatch) {
+    // Parse SignedInfo strictly within Signature, and SignatureMethod/Reference strictly within SignedInfo.
+    // Prevents placing an unsigned <Reference> before <SignedInfo> to hijack digest verification.
+    const signedInfoEls = findXmlElements(sigEl.inner, "SignedInfo");
+    const sigValueEls = findXmlElements(sigEl.inner, "SignatureValue");
+    if (signedInfoEls.length !== 1 || sigValueEls.length !== 1) {
+      return { valid: false, error: "Incomplete or ambiguous XMLDSig SignedInfo/SignatureValue" };
+    }
+    const signedInfoEl = signedInfoEls[0];
+    const sigValueEl = sigValueEls[0];
+
+    const sigMethodEls = findXmlElements(signedInfoEl.inner, "SignatureMethod");
+    const refEls = findXmlElements(signedInfoEl.inner, "Reference");
+    const totalRefsInSig = findXmlElements(sigEl.inner, "Reference");
+    if (sigMethodEls.length !== 1 || refEls.length !== 1 || totalRefsInSig.length !== 1) {
+      return {
+        valid: false,
+        error: "XMLDSig SignedInfo must contain exactly one SignatureMethod and one Reference",
+      };
+    }
+
+    const sigMethodAlg = readXmlAttr(sigMethodEls[0].attrs, "Algorithm");
+    const refEl = refEls[0];
+    const refUri = readXmlAttr(refEl.attrs, "URI");
+    if (!sigMethodAlg || refUri === undefined) {
       return { valid: false, error: "Incomplete XMLDSig structure in SAMLResponse" };
     }
 
-    const sigAlgUri = sigMethodMatch[1].toLowerCase();
+    for (const transformEl of findXmlElements(refEl.inner, "Transform")) {
+      const tAlg = readXmlAttr(transformEl.attrs, "Algorithm") || "";
+      if (!isAllowedXmlTransform(tAlg)) {
+        return { valid: false, error: `Unsupported XMLDSig Transform Algorithm: ${tAlg}` };
+      }
+    }
+
+    const sigAlgUri = sigMethodAlg.toLowerCase();
     const sigAlg = sigAlgUri.includes("rsa-sha256")
       ? "RSA-SHA256"
       : sigAlgUri.includes("rsa-sha384")
@@ -722,11 +904,11 @@ export class EnterpriseSsoValidator {
             ? "RSA-SHA1"
             : null;
     if (!sigAlg) {
-      return { valid: false, error: `Unsupported SAML SignatureMethod: ${sigMethodMatch[1]}` };
+      return { valid: false, error: `Unsupported SAML SignatureMethod: ${sigMethodAlg}` };
     }
 
-    const sigBytes = Buffer.from(sigValueMatch[1].replace(/\s+/g, ""), "base64");
-    const signedInfoXml = signedInfoMatch[0];
+    const sigBytes = Buffer.from(sigValueEl.inner.replace(/\s+/g, ""), "base64");
+    const signedInfoXml = signedInfoEl.full;
     const checkSig = (candidate: string): boolean => {
       try {
         const v = createVerify(sigAlg);
@@ -740,36 +922,36 @@ export class EnterpriseSsoValidator {
       return { valid: false, error: "Invalid SAMLResponse XML signature" };
     }
 
-    const refUri = refMatch[1];
-    const refBody = refMatch[2];
-    const digestMethodMatch = refBody.match(
-      /<(?:[\w-]+:)?DigestMethod\b[^>]*Algorithm=["']([^"']+)["']/i,
-    );
-    const digestValMatch = refBody.match(
-      /<(?:[\w-]+:)?DigestValue\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?DigestValue>/i,
-    );
-    if (!digestMethodMatch || !digestValMatch) {
+    const digestMethodEls = findXmlElements(refEl.inner, "DigestMethod");
+    const digestValEls = findXmlElements(refEl.inner, "DigestValue");
+    if (digestMethodEls.length !== 1 || digestValEls.length !== 1) {
       return { valid: false, error: "Missing DigestMethod or DigestValue in SAML Reference" };
     }
-    const digestUri = digestMethodMatch[1].toLowerCase();
+    const digestAlgAttr = readXmlAttr(digestMethodEls[0].attrs, "Algorithm");
+    if (!digestAlgAttr) {
+      return { valid: false, error: "Missing DigestMethod Algorithm attribute in SAML Reference" };
+    }
+    const digestUri = digestAlgAttr.toLowerCase();
     const digestAlg = digestUri.includes("sha256")
       ? "sha256"
-      : digestUri.includes("sha512")
-        ? "sha512"
-        : digestUri.includes("sha1")
-          ? "sha1"
-          : null;
+      : digestUri.includes("sha384")
+        ? "sha384"
+        : digestUri.includes("sha512")
+          ? "sha512"
+          : digestUri.includes("sha1")
+            ? "sha1"
+            : null;
     if (!digestAlg) {
-      return { valid: false, error: `Unsupported SAML DigestMethod: ${digestMethodMatch[1]}` };
+      return { valid: false, error: `Unsupported SAML DigestMethod: ${digestAlgAttr}` };
     }
-    const expectedDigest = Buffer.from(digestValMatch[1].replace(/\s+/g, ""), "base64");
+    const expectedDigest = Buffer.from(digestValEls[0].inner.replace(/\s+/g, ""), "base64");
 
     let signedTarget: string | null = null;
     if (refUri === "") {
-      signedTarget = stripEnvelopedSignature(xml);
-    } else if (refUri.startsWith("#")) {
+      signedTarget = stripEnvelopedSignature(xml, sigEl);
+    } else if (refUri.startsWith("#") && refUri.length > 1) {
       const found = findUniqueElementById(xml, refUri.slice(1));
-      if (found) signedTarget = stripEnvelopedSignature(found);
+      if (found) signedTarget = stripEnvelopedSignature(found, sigEl);
     }
     if (!signedTarget) {
       return { valid: false, error: "Unable to uniquely resolve signed SAML Reference target" };
@@ -782,50 +964,70 @@ export class EnterpriseSsoValidator {
       return { valid: false, error: "SAMLResponse Reference digest mismatch" };
     }
 
-    const assertionMatch = signedTarget.match(
-      /<(?:[\w-]+:)?Assertion\b[^>]*>[\s\S]*?<\/(?:[\w-]+:)?Assertion>/i,
-    );
-    const assertionXml = assertionMatch ? assertionMatch[0] : signedTarget;
-    const assertionId = assertionXml.match(
-      /<(?:[\w-]+:)?Assertion\b[^>]*\bID=["']([^"']+)["']/i,
-    )?.[1];
+    const verifiedAssertions = findXmlElements(signedTarget, "Assertion");
+    if (verifiedAssertions.length !== 1) {
+      return { valid: false, error: "Verified SAML target must contain exactly one Assertion" };
+    }
+    const assertionEl = verifiedAssertions[0];
+    const assertionXml = assertionEl.full;
+    const assertionId = readXmlAttr(assertionEl.attrs, "ID");
 
-    const condMatch = assertionXml.match(/<(?:[\w-]+:)?Conditions\b([^>]*)>/i);
-    if (condMatch) {
-      const attrs = condMatch[1];
-      const notBefore = attrs.match(/\bNotBefore=["']([^"']+)["']/i)?.[1];
-      const notOnOrAfter = attrs.match(/\bNotOnOrAfter=["']([^"']+)["']/i)?.[1];
+    const condEl = findXmlElements(assertionXml, "Conditions")[0];
+    if (condEl) {
+      const notBefore = readXmlAttr(condEl.attrs, "NotBefore");
+      const notOnOrAfter = readXmlAttr(condEl.attrs, "NotOnOrAfter");
       const leewayMs = this.clockToleranceSeconds * 1000;
-      if (notBefore && nowMs + leewayMs < Date.parse(notBefore)) {
-        return { valid: false, error: "SAML Assertion not yet valid (NotBefore)" };
+      if (notBefore) {
+        const nbMs = Date.parse(notBefore);
+        if (Number.isNaN(nbMs) || nowMs + leewayMs < nbMs) {
+          return { valid: false, error: "SAML Assertion not yet valid (NotBefore)" };
+        }
       }
-      if (notOnOrAfter && nowMs >= Date.parse(notOnOrAfter) + leewayMs) {
-        return { valid: false, error: "SAML Assertion expired (NotOnOrAfter)" };
+      if (notOnOrAfter) {
+        const noaMs = Date.parse(notOnOrAfter);
+        if (Number.isNaN(noaMs) || nowMs >= noaMs + leewayMs) {
+          return { valid: false, error: "SAML Assertion expired (NotOnOrAfter)" };
+        }
       }
     }
 
     const expectedAud = options.expectedAudience ?? this.samlAudience ?? this.expectedAudience;
     if (expectedAud) {
-      const audMatch = assertionXml.match(
-        /<(?:[\w-]+:)?Audience\b[^>]*>([^<]+)<\/(?:[\w-]+:)?Audience>/i,
-      );
-      if (audMatch && audMatch[1].trim() !== expectedAud) {
+      const audiences = findXmlElements(assertionXml, "Audience").map((a) => a.inner.trim());
+      if (audiences.length > 0 && !audiences.includes(expectedAud)) {
         return { valid: false, error: "SAML Assertion Audience mismatch" };
       }
     }
 
-    const nameIdMatch = assertionXml.match(
-      /<(?:[\w-]+:)?NameID\b[^>]*>([^<]+)<\/(?:[\w-]+:)?NameID>/i,
-    );
-    const email = nameIdMatch?.[1]?.trim();
+    const subjectEl = findXmlElements(assertionXml, "Subject")[0];
+    const nameIdEl = subjectEl
+      ? findXmlElements(subjectEl.inner, "NameID")[0]
+      : findXmlElements(assertionXml, "NameID")[0];
+    const email = nameIdEl?.inner?.trim();
     if (!email) {
       return { valid: false, error: "Verified SAML Assertion missing NameID claim" };
     }
 
-    const orgAttrMatch = assertionXml.match(
-      /<(?:[\w-]+:)?Attribute\b[^>]*Name=["'](?:orgId|tenantId|organization)["'][^>]*>[\s\S]*?<(?:[\w-]+:)?AttributeValue\b[^>]*>([^<]+)<\/(?:[\w-]+:)?AttributeValue>/i,
-    );
-    const assertionOrgId = (orgAttrMatch?.[1]?.trim() || "").trim();
+    let assertionOrgId = "";
+    const extractedRoles: string[] = [];
+    for (const stmtEl of findXmlElements(assertionXml, "AttributeStatement")) {
+      for (const attrEl of findXmlElements(stmtEl.inner, "Attribute")) {
+        const attrName = (readXmlAttr(attrEl.attrs, "Name") || "").trim().toLowerCase();
+        if (attrName === "orgid" || attrName === "tenantid" || attrName === "organization") {
+          const val = findXmlElements(attrEl.inner, "AttributeValue")[0]?.inner?.trim() || "";
+          if (val && !assertionOrgId) assertionOrgId = val;
+        } else if (
+          attrName === "role" ||
+          attrName === "roles" ||
+          attrName === "group" ||
+          attrName === "groups"
+        ) {
+          for (const valEl of findXmlElements(attrEl.inner, "AttributeValue")) {
+            if (valEl.inner.trim()) extractedRoles.push(valEl.inner.trim());
+          }
+        }
+      }
+    }
     const requestedOrgId = (options.orgId || "").trim();
     if (requestedOrgId && requestedOrgId !== assertionOrgId) {
       return {
@@ -842,17 +1044,6 @@ export class EnterpriseSsoValidator {
       const replayKey = `saml:${orgId}:${assertionId || createHash("sha256").update(assertionXml).digest("hex")}`;
       if (!this.consumeReplayId(replayKey, 3600)) {
         return { valid: false, error: "SAML assertion replay detected" };
-      }
-    }
-
-    const extractedRoles: string[] = [];
-    for (const attr of assertionXml.matchAll(
-      /<(?:[\w-]+:)?Attribute\b[^>]{0,200}Name=["'](?:roles?|groups?)["'][^>]{0,200}>([\s\S]*?)<\/(?:[\w-]+:)?Attribute>/gi,
-    )) {
-      for (const vm of attr[1].matchAll(
-        /<(?:[\w-]+:)?AttributeValue\b[^>]*>([^<]+)<\/(?:[\w-]+:)?AttributeValue>/gi,
-      )) {
-        if (vm[1].trim()) extractedRoles.push(vm[1].trim());
       }
     }
 
