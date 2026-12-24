@@ -99,9 +99,7 @@ describe("Phase 4 Security Hardening: SAML Forged Sign-In & ControlPlane CORS", 
     // 3. Invalid NotOnOrAfter timestamp must fail closed instead of parsing as NaN
     const badDateAssertion = legitAssertion.replace(`NotOnOrAfter="${expIso}"`, 'NotOnOrAfter="not-a-date"');
     const badDateDigest = createHash("sha256").update(badDateAssertion, "utf8").digest("base64");
-    const badDateSignedInfo = signedInfo
-      .replace("#_legit_dev", "#_legit_dev")
-      .replace(legitDigest, badDateDigest);
+    const badDateSignedInfo = signedInfo.replace(legitDigest, badDateDigest);
     const badSigner = createSign("RSA-SHA256");
     badSigner.update(badDateSignedInfo, "utf8");
     const badSig = badSigner.sign(privateKey).toString("base64");
