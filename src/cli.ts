@@ -1081,7 +1081,6 @@ Direct verification link:
     "proxy-run",
     "stats",
     "circuit-breaker",
-    "hook",
     "init",
     "init-claude",
     "init-cursor",
@@ -1090,9 +1089,12 @@ Direct verification link:
     "integrations",
     "migrate",
   ]);
+  const isHookSetupSubaction =
+    command === "hook" &&
+    ["install", "git-install", "uninstall", "husky"].includes(args[1] || "check");
   const creds = loadCredentials();
   let remotePolicy = null;
-  if (creds?.orgId && !LOCAL_ONLY_COMMANDS.has(command)) {
+  if (creds?.orgId && !LOCAL_ONLY_COMMANDS.has(command) && !isHookSetupSubaction) {
     const remoteRes = await fetchRemotePolicy(creds, { timeoutMs: 5000 });
     remotePolicy = remoteRes.policy;
   }
