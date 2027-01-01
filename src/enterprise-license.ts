@@ -31,8 +31,9 @@ import { join } from "node:path";
 // heuristic) does not flag a public key as a secret.
 const LICENSE_PUBLIC_KEY_DER_B64 = [
   "MCowBQYDK2VwAyEA",
-  "4mOzzlq2dv/BrqFKb7",
-  "gNQmUK6nuUUKYGKdhiX+x87RY=",
+  "1ercpqI1GT5H0Clf",
+  "8JX+yPpwEzi1kqlY",
+  "vFxbcO4JTAo=",
 ].join("");
 
 export type LicensePlan = "team" | "enterprise";
